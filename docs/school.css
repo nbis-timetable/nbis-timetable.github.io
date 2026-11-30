@@ -55,3 +55,12 @@ dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);bor
 .dayshort{display:none}@media(max-width:700px){.sheet .daytabs{display:grid;grid-template-columns:repeat(5,1fr)}.daylong{display:none}.dayshort{display:inline}.sheet .daytabs button{min-height:42px}}
 
 [hidden]{display:none!important}
+@media screen and (max-width:440px){
+  .introactions{flex-wrap:wrap}
+  .introactions #newTimetable{flex-basis:100%}
+  .introactions #classSelect{min-width:8em}
+}
+@media screen and (max-width:360px){
+  .nav{flex-wrap:wrap;padding-block:5px}
+  .nav nav{order:1;width:100%}
+}
