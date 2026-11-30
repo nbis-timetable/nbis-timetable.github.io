@@ -1,6 +1,6 @@
 # New Beginning International School timetable
 
-Open the [school timetable](https://cozu0205.github.io/school-timetable/) to view the shared school schedule or build a personal timetable. Choose **Create timetable** to start a new scan. **My timetables** opens the library on this browser and device.
+Open the [school timetable](https://nbis-timetable.github.io/) to view the shared school schedule or build a personal timetable. Choose **Create timetable** to start a new scan. **My timetables** opens the library on this browser and device.
 
 ## Generate a timetable
 
