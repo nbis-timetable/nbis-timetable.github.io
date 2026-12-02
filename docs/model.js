@@ -36,9 +36,13 @@ export function makeCell(v, row, period, raw='', category='Standard', status='ve
 export function confirmTeachers(v) {
   if (!v.teacherSource || !v.teachers.length) throw Error('Upload the teacher information photo first.');
   const rows = new Set();
-  for (const t of v.teachers) {
-    if (!Number.isInteger(t.row) || t.row < 1 || rows.has(t.row) || !t.name.trim() || !t.subject.trim())
-      throw Error('Each teacher needs a unique positive row number, name and subject.');
+  for (const [index, t] of v.teachers.entries()) {
+    if (!Number.isInteger(t.row) || t.row < 1)
+      throw Error(`Teacher entry ${index + 1}: enter the printed row number (1 or higher).`);
+    if (rows.has(t.row))
+      throw Error(`Teacher entry ${index + 1}: row number ${t.row} is already used. Check the printed row number.`);
+    if (!t.name.trim()) throw Error(`Row ${t.row}: enter the teacher’s name.`);
+    if (!t.subject.trim()) throw Error(`Row ${t.row}: enter the subject. Teachers can share a subject.`);
     if (t.versionId !== v.id) throw Error('Teacher belongs to a different version.');
     rows.add(t.row);
   }
