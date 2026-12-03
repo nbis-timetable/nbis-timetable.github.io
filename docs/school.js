@@ -68,9 +68,11 @@ function schedule(){
   bind('today',()=>{const s=schoolClock();if(s.day>4){toast(T('No school today. Showing Monday.','Өнөөдөр амралтын өдөр. Даваа гарагийг харуулав.'));selectedDay=0}else selectedDay=s.day;prefs.view='daily';savePrefs();schedule()});
   bind('newTimetable',()=>location.assign('?new'));bind('print',()=>window.print());
   if(!weekly){$('dayTabs').innerHTML='<div class="daytabs">'+DAYS.map((_,i)=>'<button data-day="'+i+'" aria-label="'+dayLabel(i)+'" aria-pressed="'+(i===selectedDay)+'"><span class="daylong">'+dayLabel(i)+'</span><span class="dayshort">'+dayLabel(i).slice(0,3)+'</span></button>').join('')+'</div>';$('dayTabs').onclick=e=>{const b=e.target instanceof Element && e.target.closest('[data-day]');if(b instanceof HTMLButtonElement){selectedDay=Number(b.dataset.day);schedule()}}}
-  updateTime();
+  const status=live(v,prefs.klass);
+  renderGrid();
+  updateTime(status);
 }
-function slotCell(slot,day,active,variant){
+function slotCell(slot,day,variant){
   if(!slot)return '<td class="off">—</td>';
   let content='';
   if(slot.type==='lesson'){
@@ -86,24 +88,44 @@ function slotCell(slot,day,active,variant){
   }else content='<span class="state">'+esc(stateLabel(slot.type))+'</span>';
   if(slot.uncertain&&slot.type==='lesson')content+='<small class="flag">'+stateLabel('review')+'</small>';
   if(slot.type==='lunch'&&slot.uncertain)content+='<small class="flag">'+T('Conflicting entry','Давхардсан бичлэг')+'</small>';
-  if(variant)content+='<small class="variant">'+esc(slot.start+'–'+slot.end)+'</small>';
+  if(variant && slot.type!=='end')content+='<small class="variant">'+esc(slot.start+'–'+slot.end)+'</small>';
   const interactive=slot.lessons.length||slot.uncertain||slot.type==='review';
-  return '<td class="type-'+slot.type+(active?' activecell':'')+'">'+(interactive?'<button class="lessonbtn" data-cell="'+day+'" data-period="'+esc(slot.id)+'">'+content+'</button>':content)+'</td>';
+  return '<td data-days="'+day+'" class="type-'+slot.type+'">'+(interactive?'<button class="lessonbtn" data-cell="'+day+'" data-period="'+esc(slot.id)+'">'+content+'</button>':content)+'</td>';
 }
-function updateTime(){
+let highlightedDay, highlightedPeriod;
+function updateTime(s){
   if(!v||!$('now'))return;
-  const s=live(v,prefs.klass), daily=prefs.view==='daily';
+  s ??= live(v,prefs.klass);
   $('now').innerHTML=statusBar(s);
+  if(s.day===highlightedDay && s.current?.id===highlightedPeriod)return;
+  highlightedDay=s.day;
+  highlightedPeriod=s.current?.id;
+  const grid=$('grid');
+  for(const heading of grid.querySelectorAll('[data-heading-day]')){
+    const today=Number(heading.dataset.headingDay)===s.day;
+    heading.classList.toggle('currentday',today);
+    heading.querySelector('.todaydot').hidden=!today;
+  }
+  for(const cell of grid.querySelectorAll('td[data-days]')){
+    const active=cell.parentElement.dataset.period===highlightedPeriod &&
+      cell.dataset.days.split(',').includes(String(s.day));
+    cell.classList.toggle('activecell',active);
+  }
+}
+function renderGrid(){
+  highlightedDay=undefined;
+  const daily=prefs.view==='daily';
   const days=daily?[selectedDay]:[0,1,2,3,4], slots=days.map(d=>classDay(v,d,prefs.klass));
   const ids=[...new Set(slots.flatMap(arr=>arr.map(p=>p.id)))].sort((a,b)=>slots.flat().find(p=>p.id===a).start.localeCompare(slots.flat().find(p=>p.id===b).start));
-  const headings='<th scope="col">'+T('Time','Цаг')+'</th>'+days.map(i=>'<th scope="col" class="'+(i===s.day?'currentday':'')+'">'+dayLabel(i)+(i===s.day?' <i class="todaydot"></i>':'')+'</th>').join('');
-  const rows=ids.map(id=>{
-    const byDay=slots.map(arr=>arr.find(p=>p.id===id));
+  const headings='<th scope="col">'+T('Time','Цаг')+'</th>'+days.map(i=>'<th scope="col" data-heading-day="'+i+'">'+dayLabel(i)+' <i class="todaydot" hidden></i></th>').join('');
+  const periods=ids.map(id=>({id, byDay:slots.map(arr=>arr.find(p=>p.id===id))}));
+  const lastScheduled=periods.findLastIndex(({byDay})=>!byDay.every(p=>p?.type==='end'));
+  const rows=periods.slice(0,lastScheduled+2).map(({id,byDay})=>{
     const times=byDay.filter(Boolean).map(p=>p.start+'–'+p.end);
     const typical=times.slice().sort((a,b)=>times.filter(t=>t===b).length-times.filter(t=>t===a).length)[0];
     const lunch=byDay.every(p=>p?.type==='lunch'&&!p.lessons.length&&!p.uncertain)&&new Set(times).size===1;
-    return '<tr class="'+(lunch?'lunchrow':'')+'"><th scope="row"><small>'+T('Period ','Цаг ')+esc(daily?(v.days[selectedDay].periods.find(p=>p.id===id)?.label||id):id)+'</small>'+esc(typical)+'</th>'+
-    (lunch?'<td class="type-lunch'+(days.includes(s.day)&&s.current?.id===id?' activecell':'')+'" colspan="'+days.length+'">'+stateLabel('lunch')+'</td>':byDay.map((p,i)=>slotCell(p,days[i],days[i]===s.day&&p?.id===s.current?.id,p&&typical!==p.start+'–'+p.end)).join(''))+'</tr>';
+    return '<tr data-period="'+esc(id)+'" class="'+(lunch?'lunchrow':'')+'"><th scope="row"><small>'+T('Period ','Цаг ')+esc(daily?(v.days[selectedDay].periods.find(p=>p.id===id)?.label||id):id)+'</small>'+esc(typical)+'</th>'+
+    (lunch?'<td data-days="'+days.join(',')+'" class="type-lunch" colspan="'+days.length+'">'+stateLabel('lunch')+'</td>':byDay.map((p,i)=>slotCell(p,days[i],p&&typical!==p.start+'–'+p.end)).join(''))+'</tr>';
   });
   $('grid').innerHTML='<table class="schedule '+(daily?'day':'week')+'"><thead><tr>'+headings+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
   $('grid').onclick=e=>{const b=e.target instanceof Element && e.target.closest('[data-cell]');if(b instanceof HTMLButtonElement)details(+b.dataset.cell,b.dataset.period)};
