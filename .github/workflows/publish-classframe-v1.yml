@@ -1,0 +1,26 @@
+name: Publish Classframe v1.0.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-classframe-v1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'nbis-timetable/nbis-timetable.github.io' && github.event.before == 'c8fc4d37cc4146fada3021e7a471e1103f75d7ab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Publish the tested commit with its release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          target=c8fc4d37cc4146fada3021e7a471e1103f75d7ab
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.0.0" --silent 2>/dev/null; then
+            echo 'Tag already exists. Leaving it unchanged.'
+            exit 1
+          fi
+          gh release create v1.0.0 --repo "$GITHUB_REPOSITORY" --target "$target" --title "Classframe v1.0.0 · Offline timetables" --notes-file RELEASES.md
