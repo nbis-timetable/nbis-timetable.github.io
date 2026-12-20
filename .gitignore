@@ -67,4 +67,3 @@
 !/checks/
 !/checks/offline-browser.mjs
 !/RELEASES.md
-!/.github/workflows/publish-classframe-v1.yml

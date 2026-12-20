@@ -1,6 +1,6 @@
 # Classframe
 
-[![Classframe tests](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml/badge.svg)](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml)
+[![Classframe tests](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml/badge.svg)](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml) · [Release notes for v1.0.0](https://github.com/nbis-timetable/nbis-timetable.github.io/releases/tag/v1.0.0)
 
 **[Open the timetable](https://nbis-timetable.github.io/)** · [Try a practice week](https://nbis-timetable.github.io/practice.html) · [Offline access](#offline-access) · [Roadmap](#roadmap) · [Run locally](#run-locally) · [Report a problem](https://github.com/nbis-timetable/nbis-timetable.github.io/issues)
 
