@@ -30,3 +30,7 @@ jobs:
         run: node --test
         env:
           TZ: America/New_York
+      - name: Test browser storage and a real offline reload
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+          node checks/offline-browser.mjs

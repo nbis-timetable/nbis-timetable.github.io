@@ -1,5 +1,7 @@
 # Classframe
 
+[![Classframe tests](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml/badge.svg)](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml)
+
 **[Open the timetable](https://nbis-timetable.github.io/)** · [Try a practice week](https://nbis-timetable.github.io/practice.html) · [Offline access](#offline-access) · [Roadmap](#roadmap) · [Run locally](#run-locally) · [Report a problem](https://github.com/nbis-timetable/nbis-timetable.github.io/issues)
 
 Classframe turns photos of printed timetables into daily and weekly schedules. Students can check the current lesson, see what comes next and switch between English and Mongolian. Text recognition runs on the device, so the original photos stay in the browser.
@@ -84,7 +86,7 @@ Run the tests from the repository root with Node.js 24. No package installation 
 node --test
 ```
 
-The tests cover both languages, the school clock, lunch periods, scan review, private and student exports, offline navigation and recovery after a failed timetable update.
+The tests cover both languages, the school clock, lunch periods, scan review, private and student exports, offline navigation and recovery after a failed timetable update. GitHub Actions also runs a [mobile-width browser check](checks/offline-browser.mjs) that takes Chrome offline, reloads the app and reconnects.
 
 ## Maintenance and contributions
 
