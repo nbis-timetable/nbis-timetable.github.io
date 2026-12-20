@@ -1,3 +1,5 @@
+import {startOffline} from './offline.js';
+startOffline();
 // Only the default viewer reads the shared feed. The generator writes to this browser.
 const route = new URLSearchParams(location.search);
 try {

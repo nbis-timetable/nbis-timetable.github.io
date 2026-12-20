@@ -1,6 +1,6 @@
 # Classframe
 
-**[Open the timetable](https://nbis-timetable.github.io/)** · [Try a practice week](https://nbis-timetable.github.io/practice.html) · [Roadmap](#roadmap) · [Run locally](#run-locally) · [Report a problem](https://github.com/nbis-timetable/nbis-timetable.github.io/issues)
+**[Open the timetable](https://nbis-timetable.github.io/)** · [Try a practice week](https://nbis-timetable.github.io/practice.html) · [Offline access](#offline-access) · [Roadmap](#roadmap) · [Run locally](#run-locally) · [Report a problem](https://github.com/nbis-timetable/nbis-timetable.github.io/issues)
 
 Classframe turns photos of printed timetables into daily and weekly schedules. Students can check the current lesson, see what comes next and switch between English and Mongolian. Text recognition runs on the device, so the original photos stay in the browser.
 
@@ -18,6 +18,16 @@ I plan to add **multi-school support** so other schools can use Classframe witho
 
 - **School profiles.** Make class names, bell times, lunch periods, working days and time zones configurable. Start with a second fictional school and check that switching schools keeps each schedule separate.
 - **Better text recognition (OCR).** Improve how Classframe reads faint grid lines, small room numbers and mixed English and Mongolian text. Use fictional scans with known answers to measure errors and keep uncertain readings available for review.
+
+## Offline access
+
+1. Open [the school timetable](https://nbis-timetable.github.io/) with an internet connection. Wait for **Timetable ready offline** below the timetable.
+2. Reopen the same address in the same browser. If the school server is unreachable, Classframe shows the last valid schedule and the time it was checked in Ulaanbaatar. Changes made by the school will appear after the next successful refresh.
+3. For photo recognition without a connection, choose **Save scanner for offline use (7 MB)** while online. Wait for **Scanning ready offline**. Viewing the timetable does not require this download.
+
+**Монгол хэлээр** · Интернэттэй үедээ хуваарийг нээгээд **Хуваарийг интернэтгүй үзэхэд бэлэн** гэсэн бичиг гарч ирэхийг хүлээгээрэй. Зураг таних бол **Зураг таних багцыг татах (7 МБ)** товчийг дарна уу.
+
+Offline use requires a browser that supports service workers and site storage. Clearing site data removes offline files and can erase personal drafts. Back up personal timetables before clearing storage.
 
 ## Try a practice week
 
@@ -74,7 +84,7 @@ Run the tests from the repository root with Node.js 24. No package installation 
 node --test
 ```
 
-The tests cover both languages, the school clock, lunch periods, scan review, the practice backup and the fields allowed in student exports.
+The tests cover both languages, the school clock, lunch periods, scan review, private and student exports, offline navigation and recovery after a failed timetable update.
 
 ## Maintenance and contributions
 
@@ -87,6 +97,7 @@ Use the [bilingual issue form](https://github.com/nbis-timetable/nbis-timetable.
 | Subject names or student export fields | [public-schema.js](docs/public-schema.js) and [public-export.js](docs/public-export.js) |
 | Photo scanning and grid alignment | [scanner.js](docs/scanner.js) and [scanner-geometry.js](docs/scanner-geometry.js) |
 | Lesson timing and lunch | [clock.js](docs/clock.js) and [public-model.js](docs/public-model.js) |
+| Offline files and schedule updates | [sw.js](docs/sw.js), [school-feed.js](docs/school-feed.js) and [offline.js](docs/offline.js) |
 | Drafts and backups | [storage.js](docs/storage.js) and [manage.js](docs/manage.js) |
 
 The current layout assumes five school days, a numbered teacher roster, grades 6–12 with A/B sections and the Asia/Ulaanbaatar time zone. A different school would need to review these assumptions and supply its own approved branding and data.

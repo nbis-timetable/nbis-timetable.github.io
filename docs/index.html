@@ -5,6 +5,12 @@
 <meta name="theme-color" content="#223c84"><meta name="description" content="Weekly and daily class timetables for New Beginning International School.">
 <title>School timetable · Classframe</title>
 <link rel="icon" href="./assets/brand.svg"><link rel="stylesheet" href="./school.css">
-</head><body><header id="bar"></header><main id="main"><p role="status">Loading timetable…</p></main>
+</head><body><header id="bar"></header>
+<div id="connection" class="shell" role="status" hidden></div>
+<main id="main"><p role="status">Loading timetable…</p></main>
+<div class="shell" id="offlineTools">
+  <span id="offlineState" role="status"></span>
+  <button type="button" class="btn" id="saveOcr" hidden></button>
+</div>
 <footer id="footer"></footer><dialog id="dialog" aria-labelledby="modalTitle"><div class="dialog-head"><h2 id="modalTitle"></h2><button id="close" class="iconbtn" aria-label="Close">×</button></div><div id="modalContent"></div></dialog>
 <div id="toast" role="status" hidden></div><script type="module" src="./entry.js"></script></body></html>

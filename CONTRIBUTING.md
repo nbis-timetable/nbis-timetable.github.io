@@ -21,6 +21,14 @@ Follow the [local setup](README.md#run-locally). Use a branch for one change at 
 - **Timetable changes** should check lesson boundaries and the school time zone. Keep class groups distinct from individual users.
 - **Export changes** should verify that private names, images and room numbers stay out of the public file.
 
+## Check offline changes
+
+Use a local test profile. Open the app while the server is running and wait for **Timetable ready offline**. Stop the local server, then reload the timetable, the library and the practice page. The saved school timetable should include a warning and its last successful check time. Restart the server and reload to confirm the warning clears.
+
+Keep new static dependencies in the service worker’s file list. Bump the app cache version when changing that list. Bump the OCR cache version when replacing scanner models or runtime files. Never cache private backups or arbitrary requests.
+
+## Submit a change
+
 Before opening a pull request, review the changed files. The repository intentionally ignores unlisted paths. Add narrow exceptions for new source files and tests. Keep personal backups, generated schedules and debug photos outside the repository.
 
 Explain the problem, the change and how you checked it. For visual changes include a screenshot using only the practice data. The [roadmap](README.md#roadmap) describes the next areas of work.

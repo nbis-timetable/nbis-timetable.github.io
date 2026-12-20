@@ -1,7 +1,9 @@
+import {loadSchoolFeed} from './school-feed.js';
+import {setFeedStatus} from './offline.js';
 import {curriculumSubject} from './public-schema.js';
 import {icon} from './icons.js';
 import {CLASSES,DAYS,classDay,schoolClock,live} from './public-model.js';
-import {publicSubjects,validatePublic} from './public-schema.js';
+import {publicSubjects} from './public-schema.js';
 import {$,control,esc,prefs,savePrefs,T,dayLabel,category,tone,iconText,btn,options,label,modal,close,toast,bind} from './ui.js';
 
 
@@ -24,24 +26,28 @@ function header(){
   bind('libraryNav',()=>location.assign('?library'));bind('settings',settings);bind('brand',()=>window.scrollTo(0,0));
   $('footer').innerHTML='<span>'+school()+'</span><span>'+T('Asia/Ulaanbaatar · UTC+8','Ази/Улаанбаатар · UTC+8')+'</span>';
 }
-let loading=false,lastPayload='';
+let loading=false, lastFeed;
 async function refresh(){
   if(loading)return;
   loading=true;
   try{
-    const response=await fetch('./timetable.json',{cache:'no-store'});
-    if(!response.ok)throw Error();
-    const text=await response.text();
-    if(text!==lastPayload){
-      const next=validatePublic(JSON.parse(text));
-      v=next;lastPayload=text;
-      if(document.querySelector('dialog').open)close();
-      header();schedule();
+    const next = await loadSchoolFeed(lastFeed);
+    if (!next) {
+      setFeedStatus(null);
+      $('main').textContent = T('No saved school timetable. Connect to the internet to load it.',
+        'Сургуулийн хуваарь хадгалагдаагүй байна. Интернэтэд холбогдоно уу.');
+      return;
     }
-  }catch{
-    if(!v){$('main').textContent=T('Timetable unavailable. Retrying in one minute.','Хуваарийг ачаалж чадсангүй. Нэг минутын дараа дахин оролдоно.')}
-    else toast(T('Could not check for updates. Showing the last loaded timetable.','Шинэчлэл шалгаж чадсангүй. Сүүлд ачаалсан хуваарийг харуулж байна.'));
-  }finally{loading=false}
+    const changed = !lastFeed || JSON.stringify(next.data) !== JSON.stringify(lastFeed.data);
+    lastFeed = next;
+    setFeedStatus(next);
+    if (changed) {
+      v = next.data;
+      if (document.querySelector('dialog').open) close();
+      header();
+      schedule();
+    }
+  } finally { loading=false; }
 }
 function duration(minutes){
   if(minutes===null)return '';

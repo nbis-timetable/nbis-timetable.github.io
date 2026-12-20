@@ -64,3 +64,8 @@ dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);bor
   .nav{flex-wrap:wrap;padding-block:5px}
   .nav nav{order:1;width:100%}
 }
+
+#connection {margin-top:14px;border:1px solid var(--flag);border-radius:9px;background:var(--wash);color:var(--flag);padding:10px 14px;font-size:14px}
+#offlineTools {display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding-top:18px;color:var(--muted);font-size:13px}
+#offlineTools button[hidden] {display:none}
+@media print {#offlineTools {display:none}}

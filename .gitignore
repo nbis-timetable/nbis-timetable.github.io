@@ -58,3 +58,7 @@
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/problem.yml
 !/CONTRIBUTING.md
+!/docs/sw.js
+!/docs/school-feed.js
+!/docs/offline.js
+!/test/offline.test.mjs
