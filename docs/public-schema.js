@@ -9,6 +9,24 @@ export const publicSubjects = Object.freeze({
   'Design technology':'Дизайн технологи','Social science':'Нийгэм судлал','Class time':'Ангийн цаг',
   'After-school club':'Дугуйлан',Mentoring:'Зөвлөх цаг',Health:'Эрүүл мэнд'
 });
+
+// Look up either language without modifying the source text in a saved scan.
+const subjectNames = new Map();
+for (const [en, mn] of Object.entries(publicSubjects)) {
+  subjectNames.set(en.toLowerCase(), en);
+  subjectNames.set(mn.toLowerCase(), en);
+}
+
+export function canonicalSubject(label) {
+  if (typeof label === 'string') return subjectNames.get(label.trim().toLowerCase());
+}
+
+export function localizedSubject(label, language) {
+  const en = canonicalSubject(label);
+  if (!en) return label;
+  return language === 'mn' ? publicSubjects[en] : en;
+}
+
 export const publicCategories = ['Standard','Checkpoint','IGCSE','AS & A Level','ASC','CT','Mentoring','Other','ЭМ'];
 export const CLASSES = Array.from({length:7},(_,i)=>[i+6+'A',i+6+'B']).flat();
 const validPeriod=s=>typeof s==='string' && /^\d{1,2}(?:-\d{1,2})?$/.test(s);

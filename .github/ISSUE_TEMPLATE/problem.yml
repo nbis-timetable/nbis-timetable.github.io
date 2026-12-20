@@ -1,0 +1,39 @@
+name: "Report a problem / Алдаа мэдээлэх"
+description: "Report a timetable, translation or scanning problem with a fictional example."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Please use the [practice week](https://nbis-timetable.github.io/practice.html) or a made-up example. Leave out names, school photos, private backups and contact details.
+
+        Таны мэдээлэл нийтэд харагдана. Жишээ хуваарь ашиглана уу. Хүний нэр, хувийн мэдээлэл, эх зураг болон нөөц файлаа бүү оруулаарай.
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Where did it happen? / Аль хэсэгт гарсан бэ?"
+      options:
+        - "Timetable or clock / Хуваарь, цаг"
+        - "Photo recognition / Зураг таних"
+        - "Language / Хэл"
+        - "Library or export / Хуваарийн сан, файл татах"
+        - "Other / Бусад"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "How can we reproduce it? / Яаж давтах вэ?"
+      placeholder: "For example, open the practice week, choose 9B and switch to Mongolian."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "What happened and what did you expect? / Юу болсон бэ? Ямар үр дүн хүлээж байсан бэ?"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: "Browser, device type and app language / Хөтөч, төхөөрөмжийн төрөл, хэл"
+      placeholder: "Android, Firefox, Монгол"

@@ -44,3 +44,17 @@
 !/docs/ocr/tesseract.min.js.LICENSE.txt
 !/docs/ocr/worker.min.js
 !/docs/ocr/worker.min.js.LICENSE.txt
+
+# Reviewed project files only. Keep real rosters, backups and photos ignored.
+!/test/
+!/test/classframe.test.mjs
+!/docs/examples/
+!/docs/examples/Classframe-demo.json
+!/LICENSE
+!/docs/practice.html
+!/docs/practice.js
+!/docs/practice.css
+!/.github/
+!/.github/ISSUE_TEMPLATE/
+!/.github/ISSUE_TEMPLATE/problem.yml
+!/CONTRIBUTING.md

@@ -1,7 +1,6 @@
 import {validateVersion,needsReview} from './model.js';
-import {CLASSES,publicSubjects,validatePublic} from './public-schema.js';
+import {CLASSES,canonicalSubject,validatePublic} from './public-schema.js';
 
-const subjectNames=new Map(Object.entries(publicSubjects).flatMap(([en,mn])=>[[en.toLowerCase(),en],[mn.toLowerCase(),en]]));
 export async function publicRelease(version){
   validateVersion(version);
   const roster=new Map(version.teachers.map(t=>[t.row,t]));
@@ -10,7 +9,7 @@ export async function publicRelease(version){
     for(const c of day.cells.filter(c=>c.period===p.id)){
       if(c.category==='Meeting')continue;
       const teacher=roster.get(c.row);
-      const name=subjectNames.get((c.subjectOverride||teacher.subject).trim().toLowerCase());
+      const name=canonicalSubject(c.subjectOverride||teacher.subject);
       if(needsReview(version,c)||teacher.status!=='verified'||(c.classes.length&&!name)){
         const affected=c.classes.length?c.classes:CLASSES;
         for(const klass of affected)review.add(klass);

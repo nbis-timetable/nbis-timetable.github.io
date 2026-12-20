@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#183968">
+  <meta name="description" content="Try a fictional Classframe week in English and Mongolian. Compare a private timetable with its student export.">
+  <title>Practice week · Classframe</title>
+  <link rel="stylesheet" href="./practice.css">
+  <script type="module" src="./practice.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">Classframe</a>
+    <div class="languages">
+      <button id="en" lang="en" aria-pressed="true">English</button>
+      <button id="mn" lang="mn" aria-pressed="false">Монгол</button>
+    </div>
+  </header>
+  <main>
+    <div id="status" role="status">Loading the practice week…</div>
+    <div id="demo" hidden>
+      <div class="intro">
+        <div>
+          <h1 id="title">Practice week</h1>
+          <p id="description"></p>
+        </div>
+        <label><span id="class-label">Class</span>
+          <select id="group"><option>9A</option><option>9B</option></select>
+        </label>
+      </div>
+      <section aria-labelledby="title">
+        <div id="days"></div>
+        <div class="panel">
+          <div class="view">
+            <h2 id="date"></h2>
+            <div class="toggles">
+              <button id="private" aria-pressed="true"></button>
+              <button id="student" aria-pressed="false"></button>
+            </div>
+          </div>
+          <ol id="periods" aria-live="polite"></ol>
+          <p class="note" id="explanation" aria-live="polite"></p>
+        </div>
+      </section>
+      <details id="sources">
+        <summary id="source-label"></summary>
+        <p id="source-hint"></p>
+        <figure><img id="roster" alt=""></figure>
+        <figure><img id="sheet" alt=""></figure>
+      </details>
+      <section class="try">
+        <h2 id="try-title"></h2>
+        <p id="try-text"></p>
+        <div class="links">
+          <a id="download" class="primary" href="./examples/Classframe-demo.json" download="Classframe-demo.json"></a>
+          <a id="library" href="./?library"></a>
+        </div>
+      </section>
+    </div>
+    <noscript>Enable JavaScript to try the example timetable.</noscript>
+  </main>
+  <footer>
+    <a id="school" href="./">School timetable</a>
+    <a href="https://github.com/nbis-timetable/nbis-timetable.github.io">GitHub ↗</a>
+  </footer>
+</body>
+</html>
