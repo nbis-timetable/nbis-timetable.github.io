@@ -62,3 +62,5 @@
 !/docs/school-feed.js
 !/docs/offline.js
 !/test/offline.test.mjs
+!/.github/workflows/
+!/.github/workflows/test.yml
