@@ -1,64 +1,85 @@
-import {makeCanvas,canvasData,project,rectify,localRulings,mergedGroups} from './scanner-geometry.js';
+import {makeCanvas,canvasData,project,rectify,rulePixel,localRulings,mergedGroups} from './scanner-geometry.js';
+import {normalized,scaleCrop,photoDimensions,adjustInk,splitLabel} from './scanner-image.js';
+import {timetableCode} from './model.js';
+import {clockTime,weekdays as dayNames} from './timetable.js';
 import {el,frame,attachStyle,calibrate,reviewHeaders,aborted,scanText} from './scanner-ui.js';
 
 const OCR_BASE=new URL('./ocr/',import.meta.url).href;
-const dayNames=['Monday','Tuesday','Wednesday','Thursday','Friday'];
 const median=values=>values.slice().sort((a,b)=>a-b)[Math.floor(values.length/2)]||0;
-function cleanText(text){return String(text||'').replace(/^[\s|]+|[\s|]+$/g,'').replace(/\s+/gu,' ').trim();}
-async function readPhoto(file){
-  if(!file || !file.size)throw Error('Choose a PNG, JPEG, or WebP photograph.');
-  if(file.size>60*1024*1024)throw Error('Choose a photograph smaller than 60 MB.');
-  const url=URL.createObjectURL(file),img=new Image();
-  try{
-    img.src=url;await img.decode();
-    // Browser image decoding applies EXIF orientation before drawing.
-    const ratio=Math.min(1,3600/Math.max(img.naturalWidth,img.naturalHeight),Math.sqrt(9000000/(img.naturalWidth*img.naturalHeight)));
-    const c=makeCanvas(img.naturalWidth*ratio,img.naturalHeight*ratio);
-    c.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,c.width,c.height);
-    if(c.width<64||c.height<64)throw Error('The photograph is too small to read.');
-    return c;
-  } catch(e){throw Error('Could not read this photograph. Use a clear PNG, JPEG, or WebP image.');}
-  finally{URL.revokeObjectURL(url);}
+function cleanText(text){return String(text||'').normalize('NFC').replace(/[\u200b\ufeff]/gu,'').replace(/^[\s|]+|[\s|]+$/g,'').replace(/\s+/gu,' ').trim();}
+const sizeError='Use a readable image at least 64 pixels on each side and up to 32 megapixels.';
+function photoScale(w,h){
+  const ratio=Math.min(1,3600/Math.max(w,h),Math.sqrt(9000000/(w*h)));
+  if(w*h>32000000 || Math.min(w,h)*ratio<64)throw Error(scanText(sizeError));
+  return ratio;
 }
-// Use cell-local background estimates. Printed subscripts can be much smaller
-// than the class code. Retain them when enlarging the normalized crop for OCR.
-function normalized(image,rect,turn=false){
-  const [x,y,w,h]=rect;
-  let source=makeCanvas(w,h),ctx=source.getContext('2d',{willReadFrequently:true});
-  ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(image,x,y,w,h,0,0,w,h);
-  if(turn){const c=makeCanvas(h,w),ct=c.getContext('2d',{willReadFrequently:true});ct.translate(h,0);ct.rotate(Math.PI/2);ct.drawImage(source,0,0);source=c;ctx=ct;}
-  const im=canvasData(source),pix=im.data,perChannel=[[],[],[]],lums=[];
-  for(let i=0;i<pix.length;i+=16){
-    const l=.299*pix[i]+.587*pix[i+1]+.114*pix[i+2];
-    lums.push(l);
-    if(l>90)for(let j=0;j<3;j++)perChannel[j].push(pix[i+j]);
+export async function checkPhotoFile(file){
+  if(!file?.size || file.size>16*1024*1024)throw Error(scanText('Choose a photo up to 16 MiB.'));
+  const header=new Uint8Array(await file.slice(0,file.type==='image/jpeg'?128*1024:32).arrayBuffer());
+  const matches=(offset,bytes)=>bytes.every((b,i)=>header[offset+i]===b);
+  const formats={
+    'image/png':matches(0,[137,80,78,71,13,10,26,10]),
+    'image/jpeg':matches(0,[255,216,255]),
+    'image/webp':matches(0,[82,73,70,70])&&matches(8,[87,69,66,80])
+  };
+  if(formats[file.type]!==true)throw Error(scanText('Choose a valid PNG, JPEG or WebP photo.'));
+  // Recheck the actual decoded size below even when metadata was available.
+  const size=photoDimensions(header,file.type);
+  if(size)photoScale(...size);
+}
+async function readPhoto(file,signal){
+  await checkPhotoFile(file);
+  if(signal?.aborted)throw aborted();
+  const url=URL.createObjectURL(file),img=new Image();
+  const cancel=()=>img.removeAttribute('src');
+  signal?.addEventListener('abort',cancel,{once:true});
+  try{
+    img.src=url;
+    await img.decode();
+    if(signal?.aborted)throw aborted();
+    // Browser image decoding applies EXIF orientation before drawing.
+    const {naturalWidth:w,naturalHeight:h}=img;
+    const ratio=photoScale(w,h);
+    const c=makeCanvas(w*ratio,h*ratio),ctx=c.getContext('2d',{willReadFrequently:true});
+    // Transparent PNG backgrounds would otherwise become black in rectification.
+    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(img,0,0,c.width,c.height);
+    return c;
+  }catch{
+    if(signal?.aborted)throw aborted();
+    throw Error(scanText(sizeError));
+  }finally{
+    signal?.removeEventListener('abort',cancel);
+    img.removeAttribute('src');
+    URL.revokeObjectURL(url);
   }
-  const rgb=perChannel.map(median),bg=median(lums), threshold=Math.max(32,bg*.23);
-  let ink=0,minX=im.width,minY=im.height,maxX=-1,maxY=-1;
-  // Residual ruling at the edge must not turn an empty cell into a lesson.
-  // Only exclude an edge stripe when the dark run covers most of that edge.
-  const col=new Uint32Array(im.width),row=new Uint32Array(im.height);
-  for(let yy=0;yy<im.height;yy++)for(let xx=0;xx<im.width;xx++){
-    const k=(yy*im.width+xx)*4;
-    if(bg-(.299*pix[k]+.587*pix[k+1]+.114*pix[k+2])>threshold){col[xx]++;row[yy]++;}
-  }
-  for(let yy=0;yy<im.height;yy++)for(let xx=0;xx<im.width;xx++){
-    const k=(yy*im.width+xx)*4,darkness=bg-(.299*pix[k]+.587*pix[k+1]+.114*pix[k+2]);
-    const edge=(xx<im.width*.10||xx>im.width*.90)&&col[xx]>im.height*.72 ||
-               (yy<im.height*.22||yy>im.height*.78)&&row[yy]>im.width*.64;
-    const level=edge?255:Math.max(0,Math.min(255,255-(darkness-threshold*.56)*3.2));
-    if(!edge && darkness>threshold){minX=Math.min(minX,xx);minY=Math.min(minY,yy);maxX=Math.max(maxX,xx);maxY=Math.max(maxY,yy);ink++;}
-    pix[k]=pix[k+1]=pix[k+2]=level;pix[k+3]=255;
-  }
-  ctx.putImageData(im,0,0);
-  if(maxX<0)return {blank:true,weak:bg<105,im:source,rgb};
-  const tw=maxX-minX+1,th=maxY-minY+1;
-  const scale=Math.min(5,Math.max(1.25,49/th),1000/tw);
-  const out=makeCanvas(tw*scale+20,th*scale+20),ct=out.getContext('2d');
-  ct.fillStyle='white';ct.fillRect(0,0,out.width,out.height);ct.imageSmoothingEnabled=true;
-  ct.drawImage(source,minX,minY,tw,th,10,10,tw*scale,th*scale);
-  const minInk=Math.max(2,Math.round(im.width*im.height*.0012));
-  return {blank:ink<minInk,weak:bg<110||ink<minInk*3||th<4,im:out,rgb};
+}
+// Recreate a source crop only when requested. Store coordinates, never
+// thousands of image thumbnails or a second copy of the photograph.
+export async function sourceCrop(file,geometry,rect){
+  const {turns,corners,sourceWidth,sourceHeight,rectifiedWidth:w,rectifiedHeight:h}=geometry;
+  if(![0,1,2,3].includes(turns) || !Array.isArray(corners) || corners.length!==4 ||
+    !corners.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)) ||
+    !Array.isArray(rect) || rect.length!==4 || !rect.every(Number.isFinite) ||
+    !(w>1 && h>1))throw Error('Invalid calibration.');
+  const [x,y,width,height]=rect;
+  const map=project(corners);
+  const points=[[x,y],[x+width,y],[x+width,y+height],[x,y+height]].map(([a,b])=>{
+    const {x:u,y:v}=map(a/(w-1),b/(h-1));
+    if(!Number.isFinite(u)||!Number.isFinite(v))throw Error('Invalid source coordinates.');
+    // Undo manual quarter turns while keeping the returned crop upright.
+    switch(turns){
+      case 1:return {x:v,y:sourceWidth-1-u};
+      case 2:return {x:sourceWidth-1-u,y:sourceHeight-1-v};
+      case 3:return {x:sourceHeight-1-v,y:u};
+      default:return {x:u,y:v};
+    }
+  });
+  const source=await readPhoto(file);
+  if((turns%2?source.height:source.width)!==sourceWidth ||
+    (turns%2?source.width:source.height)!==sourceHeight)throw Error('Different source photo.');
+  return rectify(canvasData(source),points,720,300);
 }
 function bounds(group,grid,rulings) {
   const x=group.map(p=>p.c),y=group.map(p=>p.r),l=Math.min(...x),r=Math.max(...x)+1,t=Math.min(...y),b=Math.max(...y)+1;
@@ -71,10 +92,23 @@ function bounds(group,grid,rulings) {
   const insetX=Math.min(4,Math.max(1.5,cw*.022)),insetY=Math.min(3.5,Math.max(1.5,ch*.084));
   return {rect:[left+insetX,top+insetY,Math.max(2,cw-2*insetX),Math.max(2,ch-2*insetY)],l,r,t,b,rectangular:(r-l)*(b-t)===group.length};
 }
-function parseTimes(text){
-  const parts=String(text).match(/\b(?:[01]?\d|2[0-3])\s*[:.]\s*[0-5]\d\b/g)||[];
-  const format=s=>{const [h,m]=s.split(/[:.]/).map(x=>x.trim());return h.padStart(2,'0')+':'+m;};
-  return parts.length===2 && format(parts[1])>format(parts[0])?parts.map(format):['',''];
+export function parseTimes(text,prior){
+  // Require exactly two complete 24-hour times. Never invent missing digits.
+  const raw=String(text).normalize('NFKC').replace(/\s*([:.])\s*/g,'$1');
+  const match=raw.match(/^\s*(\d{1,2}[:.]\d{2})(?:\s*[-–—−]+\s*|\s+)(\d{1,2}[:.]\d{2})\s*$/u);
+  if(match){
+    const start=clockTime(match[1]),end=clockTime(match[2]);
+    if(start && end && start<end)return [start,end];
+  }
+  // On a small printout the two dots may disappear. Accept only a full
+  // digit-for-digit match to the prior definition for this column.
+  const compact=raw.replace(/[\s:.]/gu,'').match(/^(\d{4})[-–—−](\d{4})$/u);
+  if(compact && prior){
+    const start=clockTime(prior.start),end=clockTime(prior.end);
+    if(start && end && start<end && compact[1]===start.replace(':','') &&
+      compact[2]===end.replace(':',''))return [start,end];
+  }
+  return ['',''];
 }
 function headerBand(calib){
   const {source,corners,image,grid}=calib, map=project(corners);
@@ -84,51 +118,79 @@ function headerBand(calib){
   for(let y=0;y<im.height;y++){
     let hits=0,n=0;
     for(let x=3;x<im.width-3;x+=3){
-      const i=(y*im.width+x)*4;
-      if(im.data[i]+im.data[i+1]+im.data[i+2]<393)hits++;
+      if(rulePixel(im,x,y,false,6))hits++;
       n++;
     }
     scores.push(hits/Math.max(1,n));
   }
   const lines=[];
   for(let y=0;y<scores.length;y++){
-    if(scores[y]<.45)continue;
+    // Short, blurred numerals can line up across most of a time band.
+    if(scores[y]<.67)continue;
     let b=y;
-    while(b+1<scores.length&&scores[b+1]>=.45)b++;
+    while(b+1<scores.length&&scores[b+1]>=.67)b++;
     const m=Math.round((b+y)/2);
     if(m>2 && m<im.height*.87)lines.push(m);
     y=b;
   }
   const timeTop=lines.at(-1)??Math.round(strip.height*.42);
   const idTop=lines.at(-2)??Math.max(0,timeTop-Math.round((strip.height-timeTop)*.42));
-  return {strip,idTop,timeTop};
+  return {strip,im,idTop,timeTop};
 }
 function crop(image,rect){
   const c=makeCanvas(rect[2],rect[3]),ct=c.getContext('2d');ct.drawImage(image,rect[0],rect[1],rect[2],rect[3],0,0,c.width,c.height);return c;
 }
-async function readHeaders(calib,recognize,notify){
-  const {grid,image,ids}=calib,{strip,idTop,timeTop}=headerBand(calib),factor=strip.width/image.width;
+async function readHeaders(calib,recognize,notify,{periods,profile}){
+  const {grid,image,ids}=calib,{strip,im,idTop,timeTop}=headerBand(calib),factor=strip.width/image.width;
   const out=[];
+  let reverseVertical=false;
   for(let i=0;i<ids.length;i++){
     notify('Reading period headers',i+1,ids.length);
     const x=Math.round(grid.xs[i]*factor)+2,w=Math.max(4,Math.round((grid.xs[i+1]-grid.xs[i])*factor)-4);
     const timeRect=[x,timeTop+2,w,Math.max(3,strip.height-timeTop-5)];
-    const t=await recognize(normalized(strip,timeRect,true),'6','0123456789:.-– ');
-    const label=await recognize(normalized(strip,[x,idTop+2,w,Math.max(3,timeTop-idTop-4)]),'7','0123456789.-');
-    const [start,end]=parseTimes(t.raw);
+    const cell=normalized(im,timeRect,'auto');
+    const readTime=(input,mode='6')=>recognize(input,mode,'0123456789:.-– ');
+    const prior=periods?.find(p=>String(p.id)===ids[i]);
+    // Vertical headings usually share a direction across a sheet. Use the
+    // last successful direction first, but still check the other if needed.
+    if(cell.turn && reverseVertical)cell.im.pixels.reverse();
+    let t=await readTime(cell),[start,end]=parseTimes(t.raw,prior);
+    if(!start && cell.turn){
+      // Vertical headings can read either up or down the page.
+      cell.im.pixels.reverse();
+      const opposite=await readTime(cell),times=parseTimes(opposite.raw,prior);
+      if(times[0]){t=opposite;[start,end]=times;reverseVertical=!reverseVertical;}
+    }
+    // A second pass must independently reproduce both prior times. A bad
+    // reading alone never authorizes copying last week's bell times.
+    if(!start && prior && cell.small && !cell.turn && !cell.multiline){
+      const retry=await readTime(adjustInk(cell,true),'7');
+      const times=parseTimes(retry.raw,prior);
+      if(times[0] && retry.confidence>=60 && times[0]===clockTime(prior.start) && times[1]===clockTime(prior.end)){
+        t=retry;[start,end]=times;
+      }
+    }
+    // For other formats the confirmed column labels can be non-numeric.
+    const label=profile ? {raw:ids[i]} : await recognize(normalized(im,[x,idTop+2,w,Math.max(3,timeTop-idTop-4)]),'7','0123456789.-');
     const printed=label.raw.replace(/[.\s]+$/,'').replace('.','-');
-    const canonical=printed==='6-1'?'6':printed;
-    out.push({id:/^\d{1,2}(-\d)?$/.test(canonical)?canonical:ids[i],printedId:printed,raw:label.raw+' | '+t.raw,start,end,thumb:crop(strip,[x,idTop,w,strip.height-idTop])});
+    const printedId=!profile && /^\d{1,2}(-\d{1,2})?$/.test(printed)?printed:ids[i];
+    out.push({id:!profile && printedId==='6-1'?'6':printedId,printedId,raw:label.raw+' | '+t.raw,confidence:t.confidence,
+      start,end,thumb:crop(strip,[x,idTop,w,strip.height-idTop])});
   }
   return out;
 }
-// A source sample is kept with every result. Similar colors remain reviewable;
-// no subject name participates in classifying its curriculum.
-function category(raw,rgb,reference,mergedRows) {
-  if(/\b(?:meeting|department|хурал|тэнхим)\b/iu.test(raw))return 'Meeting';
-  if(/^ASC\s*\d*$/i.test(raw))return 'ASC';
-  if(/CT\s*$/i.test(raw))return 'CT';
+function activity(raw) {
+  if(/(?:^|[^\p{L}])(?:meeting|department|хурал|тэнхим)(?!\p{L})/iu.test(raw))return 'Meeting';
+  if(/^CT$/i.test(raw))return 'CT';
   if(/^151$/.test(raw))return 'Mentoring';
+}
+// A source sample is kept with every result. Similar colors remain reviewable.
+// No subject name participates in classifying its curriculum.
+function category(raw,rgb,reference,mergedRows) {
+  const type=activity(raw);
+  if(type)return type;
+  if(/^ASC\s*\d*$/i.test(raw))return 'ASC';
+  if(timetableCode(raw).endsWith('CT'))return 'CT';
   if(mergedRows||!raw)return raw?'Needs verification':'Standard';
   const [r,g,b]=rgb,[rr,rg,rb]=reference;
   const red=(r-g)-(rr-rg),blue=(b-g)-(rb-rg);
@@ -142,30 +204,37 @@ function category(raw,rgb,reference,mergedRows) {
 }
 function hex(rgb){return '#'+rgb.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');}
 async function scanTeachers(calib,recognize,notify){
-  const records=[];
+  const records=[],im=calib.image;
+  const validRow=/^[1-9]\d{0,3}$/;
   for(let r=0;r<calib.grid.ys.length-1;r++){
     notify('Reading teacher rows',r+1,calib.grid.ys.length-1);
     const fields=[];
     for(let c=0;c<3;c++){
       const {rect}=bounds([{r,c}],calib.grid);
-      const res=await recognize(normalized(calib.image,rect),'7',c===0?'0123456789':'');
+      const cell=normalized(im,rect);
+      let res=await recognize(cell,c && cell.multiline?'6':'7',c===0?'0123456789':'');
+      if(c===0 && !cell.blank && !validRow.test(res.raw)){
+        const number=await recognize(cell,'6','0123456789');
+        if(validRow.test(number.raw) && number.confidence>=35)res=number;
+      }
       fields.push(res);
     }
     const [number,name,subject]=fields;
     // Keep unreadable row numbers unset. Position remains independent of the
     // printed ID, so an empty row cannot move all following assignments.
-    records.push({row:/^[1-9]\d{0,3}$/.test(number.raw)?Number(number.raw):null,position:r+1,
-      name:name.raw,subject:subject.raw,raw:fields.map(v=>v.raw).join(' | '),status:'review',confidence:Math.min(...fields.map(x=>x.confidence))});
+    records.push({row:validRow.test(number.raw)?Number(number.raw):null,position:r+1,
+      name:name.raw,subject:subject.raw,raw:fields.map(v=>v.raw).join(' | '),status:'review',
+      confidence:Math.min(...fields.map(x=>x.raw?x.confidence:0))});
   }
   return {teachers:records};
 }
 // Subscript rooms have a different baseline and x-height from the class
 // code. Separate them from adjacent full-height glyphs before recognition.
 function codeBands(cell) {
-  if(cell.blank || cell.weak)return null;
-  const im=canvasData(cell.im),w=im.width,h=im.height;
+  if(cell.blank)return null;
+  const im=cell.im,w=im.width,h=im.height;
   const ink=new Uint8Array(w*h);
-  for(let i=0;i<ink.length;i++)ink[i]=im.data[4*i]<140?1:0;
+  for(let i=0;i<ink.length;i++)ink[i]=im.pixels[i]<140?1:0;
   const glyphs=[];
   for(let i=0;i<ink.length;i++){
     if(!ink[i])continue;
@@ -174,7 +243,10 @@ function codeBands(cell) {
     while(stack.length){
       const at=stack.pop(),x=at%w,y=Math.floor(at/w);
       left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);count++;
-      for(const n of [at-1,at+1,at-w,at+w])if(n>=0 && n<ink.length && ink[n]){ink[n]=0;stack.push(n);}
+      if(x && ink[at-1]){ink[at-1]=0;stack.push(at-1);}
+      if(x+1<w && ink[at+1]){ink[at+1]=0;stack.push(at+1);}
+      if(ink[at-w]){ink[at-w]=0;stack.push(at-w);}
+      if(ink[at+w]){ink[at+w]=0;stack.push(at+w);}
     }
     if(count>6 && bottom-top>3)glyphs.push({left,right,top,bottom});
   }
@@ -191,90 +263,212 @@ function codeBands(cell) {
     if(g.right-g.left<height*.42 || g.bottom<top+height*.9)continue;
     let lastHigh=g.left;
     for(let x=g.left;x<=g.right;x++)for(let y=g.top;y<top+height*.32;y++){
-      if(im.data[(y*w+x)*4]<115){lastHigh=x;break;}
+      if(im.pixels[y*w+x]<115){lastHigh=x;break;}
     }
     const split=lastHigh+2;
-    if(split-g.left<height*.20 || g.right-split<height*.16)continue;
+    // Don't mistake the sloping right leg of an A for a trailing digit.
+    if(split-g.left<height*.20 || g.right-split<height*.32)continue;
     const span={left:split,right:g.right,top:h,bottom:0};
     for(let x=split;x<=g.right;x++)for(let y=g.top;y<=g.bottom;y++){
-      if(im.data[(y*w+x)*4]<120){span.top=Math.min(span.top,y);span.bottom=Math.max(span.bottom,y);}
+      if(im.pixels[y*w+x]<120){span.top=Math.min(span.top,y);span.bottom=Math.max(span.bottom,y);}
     }
     if(!small(span))continue;
     bands.splice(i,1,{...g,right:split-1},span);start=i+1;break;
   }
-  if(start<1 || start>6)return null;
+  if(start<1 || start>6 || bands[start].left-bands[0].left<height*.7)return null;
   const cut=bands.findIndex((b,i)=>i>start && !small(b));
   const room=bands.slice(start,cut<0?undefined:cut);
   if(!room.length || room.length>4)return null;
   function piece(parts){
     const x=parts[0].left,y=Math.min(...parts.map(b=>b.top));
     const w=parts.at(-1).right-x+1,height=Math.max(...parts.map(b=>b.bottom))-y+1;
-    const k=Math.min(4,50/height),out=makeCanvas(w*k+20,height*k+20),ctx=out.getContext('2d');
-    ctx.fillStyle='white';ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(cell.im,x,y,w,height,10,10,w*k,height*k);
-    return {im:out,blank:false};
+    return {im:scaleCrop(im,[x,y,w,height]),blank:false};
   }
   return {code:piece(bands.slice(0,start)),room:piece(room),tail:cut<0?null:piece(bands.slice(cut))};
 }
-async function readEntry(sample,recognize){
-  const raw=await recognize(sample.cell,sample.b-sample.t>1?'6':'7');
-  if(sample.b-sample.t>1 || sample.cell.blank)return raw;
-  const bands=codeBands(sample.cell);
-  if(!bands)return raw;
-  const prefix=await recognize(bands.code,'8','0123456789abABASC');
-  if(!/^(?:(?:[6-9]|1[012])(?:ab|a|b)|asc)$/i.test(prefix.raw))return raw;
-  const suffix=await recognize(bands.room,'8','0123456789nepNEP');
-  if(!/^(?:[0-9]{1,4}|ne|pe)$/i.test(suffix.raw))return raw;
-  let tail='';
-  if(bands.tail){
-    const activity=await recognize(bands.tail,'8','CT');
-    if(activity.raw!=='CT')return raw;
-    tail=' CT';
+export async function readEntry(sample,recognize,profile){
+  const {cell}=sample,multi=sample.b-sample.t>1;
+  const whole=await recognize(cell,multi||cell.multiline?'6':'7');
+  if(profile)return {...whole,wholeCellText:whole.raw};
+  const code=timetableCode(whole.raw);
+  const result={...whole,raw:code||whole.raw,wholeCellText:whole.raw};
+  if(multi || cell.blank || cell.multiline || activity(result.raw))return result;
+  if(cell.small && !code && whole.raw.length<=10){
+    // Distinguish a subscript from a full-height letter using the ink
+    // position. Never guess a digit just because it resembles a letter.
+    const pieces=splitLabel(cell,true);
+    if(pieces){
+      const first=whole.raw.match(/^((?:[6-9]|1[012])[ABАВ])[\s.,]+$/iu);
+      const label=first?timetableCode(first[1]):'';
+      const prefix=label?whole:await recognize(pieces[0],'7','0123456789ABab/');
+      const base=label||timetableCode(prefix.raw);
+      if(/^(?:[6-9]|1[012])(?:A\/?B|[AB])$/.test(base) && (label||prefix.confidence>=60)){
+        const room=await recognize(pieces[1],'8','0123456789');
+        if(/^\d{2,4}$/.test(room.raw) && room.confidence>=55)
+          return {...result,raw:base+room.raw,confidence:Math.min(prefix.confidence,room.confidence),method:'subscript'};
+      }
+    }
   }
-  return {raw:prefix.raw+suffix.raw+tail,wholeCellText:raw.raw,confidence:Math.min(prefix.confidence,suffix.confidence)};
+  const bands=whole.confidence>=80 && /\d{3,4}(CT)?$/.test(code)?null:codeBands(cell);
+  if(bands){
+    const prefix=await recognize(bands.code,'8','0123456789abAB/ASC');
+    if(/^(?:(?:[6-9]|1[012])(?:a\/?b|a|b)|asc)$/i.test(prefix.raw)){
+      const suffix=await recognize(bands.room,'8','0123456789nepNEP');
+      if(/^(?:[0-9]{1,4}|ne|pe)$/i.test(suffix.raw)){
+        const tail=bands.tail?await recognize(bands.tail,'8','CT'):null;
+        const split=timetableCode(prefix.raw+suffix.raw+(tail?.raw||''));
+        const confidence=Math.min(prefix.confidence,suffix.confidence,tail?.confidence??100);
+        if(split && split!==code && confidence>=35 && (!tail||tail.raw==='CT') &&
+          (!code || code===timetableCode(prefix.raw) || confidence>whole.confidence)){
+          return {...result,raw:split,confidence,method:'subscript'};
+        }
+      }
+    }
+  }
+  // Keep free-form text (including meetings) bilingual. Only retry compact
+  // unreadable labels, never force every cell through a class whitelist.
+  if(!code && (!whole.raw || /^[\dАВСТCTABS/\s]{1,10}$/iu.test(whole.raw))){
+    // Blurred strokes run together after enlargement. Lighten midtones on
+    // tiny labels for a second pass, without making digit substitutions.
+    const retry=await recognize(cell.small?adjustInk(cell,false):cell,cell.small?'7':'8','0123456789ABab/');
+    const alternate=timetableCode(retry.raw);
+    if(alternate && retry.confidence>=35)return {...result,raw:alternate,confidence:retry.confidence,method:'word'};
+    // For ambiguous short readings such as BA or 118, require independent
+    // recognition of both pieces with the same unrestricted class alphabet.
+    if(cell.small && /^(?:[BВ][AАBВ]|(?:[6-9]|1[012])8)$/iu.test(whole.raw)){
+      const parts=splitLabel(cell,false);
+      if(parts){
+        const grade=await recognize(parts[0],'8','0123456789AB');
+        if(/^(?:[6-9]|1[012])$/.test(grade.raw) && grade.confidence>=75){
+          const letter=await recognize(parts[1],'8','0123456789AB');
+          const confidence=Math.min(grade.confidence,letter.confidence);
+          if(/^[AB]$/.test(letter.raw) && confidence>=75)
+            return {...result,raw:grade.raw+letter.raw,confidence,method:'split'};
+        }
+      }
+    }
+  }
+  return result;
 }
 async function scanDay(calib,periods,options,recognize,notify){
-  const {image,grid}=calib,im=canvasData(image),rulings=localRulings(im,grid),groups=mergedGroups(im,grid,rulings),results=[];
-  const samples=groups.map(group=>{
-    const b=bounds(group,grid,rulings),vertical=(b.b-b.t>1 && b.rect[3]>b.rect[2]*1.28);
-    return {...b,group,cell:normalized(image,b.rect,vertical)};
+  let lastYield=performance.now();
+  const {image:im,grid}=calib,rulings=localRulings(im,grid);
+  const groups=mergedGroups(im,grid,rulings),samples=[],results=[];
+  // Process a single crop at a time. Keep only readings and color samples
+  // until the column reference colors are known.
+  for(let i=0;i<groups.length;i++){
+    if(performance.now()-lastYield>40){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      lastYield=performance.now();
+    }
+    notify('Reading '+dayNames[options.day]+' cells',i+1,groups.length);
+    const group=groups[i],s=bounds(group,grid,rulings);
+    const vertical=s.b-s.t>1 && s.rect[3]>s.rect[2]*1.28;
+    const cell=normalized(im,s.rect,vertical?'vertical':'horizontal');
+    const result=await readEntry({...s,cell},recognize,options.profile);
+    const {blank,weak,rgb}=cell;
+    samples.push({...s,group,result,blank,weak,rgb});
+  }
+  const ref=options.profile?null:periods.map((_,c)=>{
+    const column=samples.filter(s=>s.l===c && s.r===c+1);
+    const pool=column.filter(s=>s.blank);
+    return [0,1,2].map(k=>median((pool.length>=3?pool:column).map(s=>s.rgb[k])));
   });
-  const ref=Array.from({length:periods.length},(_,c)=>{
-    const pool=samples.filter(s=>s.l===c && s.r===c+1 && s.cell.blank);
-    const fallback=pool.length>=3?pool:samples.filter(s=>s.l===c&&s.r===c+1);
-    return [0,1,2].map(k=>median(fallback.map(s=>s.cell.rgb[k])));
-  });
-  for(let i=0;i<samples.length;i++){
-    const s=samples[i];notify('Reading '+dayNames[options.day]+' cells',i+1,samples.length);
-    const result=await readEntry(s,recognize);
-    const value=cleanText(result.raw),multi=s.b-s.t>1;
-    const cat=category(value,s.cell.rgb,ref[s.l],multi);
+  for(const s of samples){
+    const {result}=s,value=result.raw,multi=s.b-s.t>1;
+    // NBIS color, club and room codes can mean something else at another school.
+    const cat=options.profile?'Standard':category(value,s.rgb,ref[s.l],multi);
+    const clear=s.group.length===1 && (!s.l||rulings.vertical[s.t][s.l].present) &&
+      (s.r===periods.length||rulings.vertical[s.t][s.r].present) &&
+      (!s.t||rulings.horizontal[s.l][s.t].present) &&
+      (s.b===options.teachers.length||rulings.horizontal[s.l][s.b].present);
+    const unclearGrid=s.group.length===1 && !clear;
     for(const {r,c} of s.group)results.push({row:options.teachers[r].row,period:periods[c].id,raw:value,category:cat,
-      status:!value && s.cell.blank && !s.cell.weak && s.rectangular && s.group.length===1?'verified':'review',
-      confidence:result.confidence,wholeCellText:result.wholeCellText??result.raw,color:hex(s.cell.rgb),...(s.group.length===1?{}:{
+      status:!value && s.blank && !s.weak && clear?'verified':'review',
+      bounds:s.rect,weak:s.weak,confidence:s.blank && !clear?0:result.confidence,wholeCellText:result.wholeCellText,color:hex(s.rgb),
+      ...(unclearGrid?{unclearGrid}:{}),
+      ...(result.method?{method:result.method}:{}),...(s.group.length===1?{}:{
         merged:{firstRow:options.teachers[s.t].row,lastRow:options.teachers[s.b-1].row,firstPeriod:periods[s.l].id,lastPeriod:periods[s.r-1].id,rectangular:s.rectangular}})});
   }
   return {cells:results,periods};
 }
-export async function scanPhoto(file,options){
+// Only byte-identical crops with identical OCR options can share a reading.
+// The small, per-worker cache is discarded with the scan or weekday queue.
+export function recognitionCache(maxBytes=2*1024*1024){
+  const entries=new Map();
+  let used=0;
+  return async (bytes,psm,whitelist,read)=>{
+    if(bytes.length>maxBytes)return read();
+    let hash=0;
+    for(let i=0;i<bytes.length;i++)hash=(Math.imul(hash,31)+bytes[i])|0;
+    const key=psm+'|'+whitelist+'|'+bytes.length+'|'+hash;
+    const hit=entries.get(key);
+    if(hit && hit.bytes.every((v,i)=>bytes[i]===v))return hit.value;
+    const value=await read();
+    if(hit || !bytes.length)return value;
+    while(entries.size>=128 || used+bytes.length>maxBytes){
+      const oldest=entries.keys().next().value;
+      used-=entries.get(oldest).bytes.length;
+      entries.delete(oldest);
+    }
+    entries.set(key,{bytes:bytes.slice(),value});
+    used+=bytes.length;
+    return value;
+  };
+}
+
+// Weekday queues are serial. Release the model even if the next crop,
+// confirmation or storage write fails.
+export async function withWeekdayScanner(run){
+  const batch={};
+  try{return await run((file,options)=>scanPhoto(file,options,batch));}
+  finally{await batch.worker?.terminate();}
+}
+async function startWorker(languages,session){
+  const {default:T}=await import('./ocr/tesseract.esm.min.js');
+  if(!session.progress)throw aborted();
+  return T.createWorker(languages,1,{
+    workerPath:new URL('./scanner-worker.js',import.meta.url).href,
+    corePath:OCR_BASE+'tesseract-core-lstm.wasm.js',langPath:OCR_BASE,
+    workerBlobURL:false,cacheMethod:'none',
+    logger:()=>session.progress?.(),errorHandler:e=>session.error?.(e)
+  });
+}
+export async function scanPhoto(file,options,batch){
   const {kind,teachers,day,mount,onProgress,signal}=options;
   if(!mount || !['teachers','day'].includes(kind))throw Error('Choose a scan stage and a visible review area.');
-  if(kind==='day' && (!Number.isInteger(day)||day<0||day>4||!teachers?.length||teachers.some(t=>!Number.isInteger(Number(t.row))||!t.row||!t.name||!t.subject)||
+  if(kind==='day' && (!Number.isInteger(day)||day<0||day>6||options.profile&&!options.profile.weekdays.includes(day)||
+    !Array.isArray(teachers)||!teachers.length||teachers.length>180||
+    teachers.some(t=>!Number.isInteger(t?.row)||t.row<1||typeof t.name!=='string'||!t.name.trim()||
+      typeof t.subject!=='string'||!t.subject.trim())||
     new Set(teachers.map(t=>Number(t.row))).size!==teachers.length))throw Error('Confirm this timetable’s numbered teacher rows before scanning a weekday.');
   if(signal?.aborted)throw aborted();
   attachStyle();onProgress?.(scanText('Opening photograph'));
-  const original=await readPhoto(file),calib=await calibrate(original,options);
+  let original=await readPhoto(file,signal);
+  await options.onDecoded?.();
+  const calib=await calibrate(original,{...options,language:batch?.language});
+  original=null;
   const local=new AbortController(),stop=()=>local.abort();
   const opts={...options,signal:local.signal};
   if(signal?.aborted)throw aborted();
   signal?.addEventListener('abort',stop,{once:true});
-  /** @type {{terminate:()=>Promise<unknown>,setParameters:(values:object)=>Promise<unknown>,recognize:(image:HTMLCanvasElement,options:object,output:object)=>Promise<{data:{text:string,confidence:number}}>} | undefined} */
-  let worker;
+  const geometry={turns:calib.turns,corners:calib.corners,sourceWidth:calib.source.width,sourceHeight:calib.source.height,
+    rectifiedWidth:calib.image.width,rectifiedHeight:calib.image.height,
+    columnBoundaries:calib.grid.xs,rowBoundaries:calib.grid.ys};
+  const session=batch||{};
+  let worker,calls=0,requested=0;
   let finished=false,timer,rejectFailure;
   const fail=new Promise((_,reject)=>{rejectFailure=reject;});
   const onStop=()=>rejectFailure(aborted());
   local.signal.addEventListener('abort',onStop,{once:true});
   function timeout(){
-    clearTimeout(timer);timer=setTimeout(()=>rejectFailure(Error('Local OCR stopped responding. Try a sharper or smaller photograph.')),95000);
+    clearTimeout(timer);
+    timer=setTimeout(()=>rejectFailure(Error(scanText('Local OCR stopped responding. Try a sharper or smaller photograph.'))),95000);
+  }
+  function failure(cause){
+    const message=worker?'Local OCR failed. Try again with a clearer crop.':
+      'The scanner could not start. Reconnect and save the scanner for offline use, then try again.';
+    return Error(scanText(message),{cause});
   }
   let message,progress;
   function panel(){
@@ -283,42 +477,74 @@ export async function scanPhoto(file,options){
     const cancel=el('button','Cancel scan',{type:'button'});cancel.addEventListener('click',stop);
     sec.append(message,progress,cancel);
   }
-  function notify(label,i,n){if(local.signal.aborted)throw aborted();message.textContent=scanText(label)+' · '+i+' / '+n;progress.value=i/n;onProgress?.(message.textContent);}
+  let lastUpdate=0;
+  function notify(label,i,n){
+    if(local.signal.aborted||finished)throw aborted();
+    const now=performance.now();
+    if(i!==1 && i!==n && now-lastUpdate<60)return;
+    lastUpdate=now;
+    message.textContent=scanText(label)+' · '+i+' / '+n;
+    progress.value=i/n;
+    onProgress?.(message.textContent);
+  }
   const task=async()=>{
     panel();timeout();
-    const {default:T}=await import('./ocr/tesseract.esm.min.js');
-    worker=await T.createWorker(['eng','mon'],1,{
-      workerPath:OCR_BASE+'worker.min.js',corePath:OCR_BASE+'tesseract-core-lstm.wasm.js',langPath:OCR_BASE,
-      workerBlobURL:false,cacheMethod:'none',logger:()=>{if(!finished)timeout();},
-      errorHandler:e=>rejectFailure(Error('Local OCR failed. '+String(e?.message||e)))
-    });
+    session.progress=timeout;
+    session.error=e=>rejectFailure(failure(e));
+    try{
+      const language=calib.languages.length===1?calib.languages[0]:'both';
+      if(session.worker && language!==session.language){
+        await session.worker.terminate();
+        session.worker=null;
+      }
+      if(!session.worker)session.cache=recognitionCache();
+      session.language=language;
+      worker=session.worker??await startWorker(calib.languages,session);
+      session.worker=null;
+    }catch(e){throw local.signal.aborted?aborted():failure(e);}
     if(finished||local.signal.aborted){await worker.terminate();throw aborted();}
-    let params='';
     async function recognize(cell,psm,whitelist=''){
       if(local.signal.aborted||finished)throw aborted();
       if(cell.blank)return {raw:'',confidence:cell.weak?0:100};
       timeout();
-      if(params!==psm+'|'+whitelist){
-        await worker.setParameters({tessedit_pageseg_mode:psm,user_defined_dpi:'300',tessedit_char_whitelist:whitelist});
-        params=psm+'|'+whitelist;
-      }
-      const data=(await worker.recognize(cell.im,{}, {text:true})).data;
-      return {raw:cleanText(data.text),confidence:Math.round(data.confidence||0)};
+      // Per-job parameters are restored by Tesseract after recognition. A
+      // numeric whitelist must never leak into a name or a Mongolian subject.
+      const params={tessedit_pageseg_mode:psm,user_defined_dpi:'300',tessedit_char_whitelist:whitelist};
+      requested++;
+      return session.cache(cell.im.bytes,psm,whitelist,async()=>{
+        calls++;
+        try{
+          const {data}=await worker.recognize(cell.im.bytes,params,{text:true});
+          const confidence=Number.isFinite(data.confidence)?Math.max(0,Math.min(100,Math.round(data.confidence))):0;
+          return {raw:cleanText(data.text),confidence};
+        }catch(e){throw local.signal.aborted?aborted():failure(e);}
+      });
     }
     let result;
-    if(kind==='teachers')result=await scanTeachers(calib,recognize,notify);
+    if(kind==='teachers'){
+      calib.source=null;
+      result=await scanTeachers(calib,recognize,notify);
+    }
     else{
-      const headers=await readHeaders(calib,recognize,notify);
+      const headers=await readHeaders(calib,recognize,notify,options);
+      calib.source=null;
       clearTimeout(timer);
       const periods=await reviewHeaders(headers,opts);
       panel();timeout();
       result=await scanDay(calib,periods,options,recognize,notify);
     }
-    result.geometry={corners:calib.corners,sourceWidth:calib.source.width,sourceHeight:calib.source.height,
-      rectifiedWidth:calib.image.width,rectifiedHeight:calib.image.height,
-      columnBoundaries:calib.grid.xs,rowBoundaries:calib.grid.ys};
-    return result;
+    return {...result,geometry,recognitions:calls,reused:requested-calls};
   };
-  try{return await Promise.race([task(),fail]);}
-  finally{finished=true;clearTimeout(timer);signal?.removeEventListener('abort',stop);local.signal.removeEventListener('abort',onStop);if(worker)await worker.terminate();}
+  try{
+    const result=await Promise.race([task(),fail]);
+    // Only a successful scan can return a healthy worker to the queue.
+    if(batch){batch.worker=worker;worker=null;}
+    return result;
+  }finally{
+    finished=true;clearTimeout(timer);
+    session.progress=session.error=null;
+    signal?.removeEventListener('abort',stop);
+    local.signal.removeEventListener('abort',onStop);
+    if(worker)await worker.terminate();
+  }
 }

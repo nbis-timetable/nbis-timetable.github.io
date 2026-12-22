@@ -71,7 +71,7 @@ async function worker() {
 
 test('cold offline navigation can load the viewer, library, editor and practice week', async () => {
   const {request} = await worker();
-  for (const path of ['', '?library', '?new', '?mine', '?default', 'index.html?library']) {
+  for (const path of ['', '?library', '?new', '?new&custom', '?mine', '?default', '?school=alpha', 'index.html?library']) {
     const html = await (await request(path, 'navigate')).text();
     assert.match(html, /src="\.\/entry\.js"/);
   }
@@ -92,6 +92,19 @@ test('the worker ignores the live feed, uploads, arbitrary URLs and other sites'
     assert.equal(request(path), undefined);
   }
   assert.equal(request('entry.js','cors','POST'), undefined);
+});
+
+test('private APIs always bypass the worker and a school URL cannot replace the public shell',async()=>{
+  const {request,context}=await worker();
+  for(const path of ['api/session','api/schools','api/schools/alpha','api/schools/alpha/schedule','api/schools/beta/members']){
+    assert.equal(request(path),undefined);
+    assert.equal(request(path,'navigate'),undefined);
+    assert.equal(request(path,'cors','PUT'),undefined);
+  }
+  context.fetch=async()=>new Response('private navigation',{headers:{'Content-Type':'text/html'}});
+  assert.equal(await (await request('?school=alpha','navigate')).text(),'private navigation');
+  context.fetch=offline;
+  assert.match(await (await request('','navigate')).text(),/entry\.js/);
 });
 
 test('offline scanning is optional and covers all five scanner dependencies', async () => {

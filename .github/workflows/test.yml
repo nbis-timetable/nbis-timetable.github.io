@@ -34,3 +34,7 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
           node checks/offline-browser.mjs
+      - name: Read the practice roster and a weekday with offline OCR
+        run: node checks/ocr-browser.mjs
+      - name: Check school access, switching and publishing
+        run: node checks/schools-browser.mjs

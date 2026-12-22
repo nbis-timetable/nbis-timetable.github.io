@@ -57,6 +57,7 @@ test('the school export removes private material and keeps the original intact',
   v.teachers[0].name = 'PRIVATE_NAME';
   v.days[0].cells[0].room = 'PRIVATE_ROOM';
   v.days[0].cells[0].original = 'PRIVATE_READING';
+  v.days[0].cells[0].scan = {wholeCellText:'PRIVATE_FIRST_PASS',confidence:88,method:'subscript'};
   const before = structuredClone(v);
   const feed = validatePublic(await publicRelease(v));
   assert.deepEqual(v, before);

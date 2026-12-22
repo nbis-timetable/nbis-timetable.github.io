@@ -1,9 +1,17 @@
 import {makeCanvas,canvasData,rectify,suggestCorners,snapHorizontalRules,detectGrid} from './scanner-geometry.js';
+import {weekdays as DAY_NAMES} from './timetable.js';
+import {NBIS} from './profile.js';
 
-const DAY_NAMES=['Monday','Tuesday','Wednesday','Thursday','Friday'];
 const CORNERS=['Top left','Top right','Bottom right','Bottom left'];
 const NS='http://www.w3.org/2000/svg';
 const scannerLabels={
+  "Choose a photo up to 16 MiB.": "16 МиБ хүртэл хэмжээтэй зураг сонгоно уу.",
+  "Choose a valid PNG, JPEG or WebP photo.": "PNG, JPEG эсвэл WebP зураг сонгоно уу.",
+  "Use a readable image at least 64 pixels on each side and up to 32 megapixels.": "Тал бүр нь 64 пикселээс их, 32 мегапиксел хүртэлх уншигдах зураг ашиглана уу.",
+  "The grid lines are too close together. Adjust the crop or the row and column count.": "Хүснэгтийн зураасууд хэт ойрхон байна. Хүрээ эсвэл мөр, баганын тоог тохируулна уу.",
+  "Local OCR stopped responding. Try a sharper or smaller photograph.": "Зураг таних сан хариу өгөхгүй байна. Илүү тод эсвэл жижиг зургаар оролдоно уу.",
+  "The scanner could not start. Reconnect and save the scanner for offline use, then try again.": "Зураг таних санг ачаалж чадсангүй. Интернэтэд холбогдож, зураг таних багцыг татаж аваад дахин оролдоно уу.",
+  "Local OCR failed. Try again with a clearer crop.": "Зургийг уншиж чадсангүй. Илүү тод хэсгийг сонгоод дахин оролдоно уу.",
   "Top left": "Зүүн дээд",
   "Top right": "Баруун дээд",
   "Bottom right": "Баруун доод",
@@ -20,6 +28,7 @@ const scannerLabels={
   "Row": "Мөр",
   "Column": "Багана",
   "Teacher rows": "Багшийн мөр",
+  "Text language": "Бичвэрийн хэл",
   "Period IDs": "Цагийн дугаар",
   "Detect lines again": "Зураасыг дахин таних",
   "Choose Row or Column, then drag the nearest line. You can also set its position as a percentage.": "Мөр эсвэл баганыг сонгоод тохирох зураасыг чирнэ үү. Байрлалыг хувиар оруулж болно.",
@@ -30,6 +39,8 @@ const scannerLabels={
   "Change crop": "Хүрээг солих",
   "Confirm the printed period times": "Зураг дээрх цагийг батлах",
   "Compare these readings with the photograph. Complete missing times before accepting the weekday. The suggested times appear below each unreadable heading.": "Зурагтай тулган цагуудыг шалгана уу. Дутуу цагийг нөхөж өдрийг батална уу. Санал болгох цагийг гарчгийн доор харуулав.",
+  "Check the time against the photo.": "Цагийг зурагтай тулган шалгана уу.",
+  "Use prior times": "Өмнөх цагийг ашиглах",
   "Period": "Цаг",
   "Printed heading": "Зураг дахь гарчиг",
   "Start": "Эхлэх",
@@ -47,9 +58,9 @@ const scannerLabels={
   "Check the updated lines, then read the cells.": "Шинэ зураасуудыг шалгаад нүднүүдийг уншуулна уу.",
   "Each period needs a unique ID and an end time later than its start.": "Цаг бүр ялгаатай дугаартай, дуусах цаг нь эхлэх цагаас хойш байх ёстой."
 };
-const scanDays=['Даваа','Мягмар','Лхагва','Пүрэв','Баасан'];
+const scanDays=['Даваа','Мягмар','Лхагва','Пүрэв','Баасан','Бямба','Ням'];
 export function scanText(value){
-  if(document.documentElement.lang!=='mn' || typeof value!=='string')return value;
+  if(typeof document==='undefined'||document.documentElement.lang!=='mn' || typeof value!=='string')return value;
   const text=value.trim();
   if(scannerLabels[text])return scannerLabels[text];
   const idx=DAY_NAMES.findIndex(d=>text.includes(d));
@@ -104,16 +115,17 @@ function shapeValid(q) {
     const a=q[(i+1)%4],b=q[(i+2)%4];return (a.x-p.x)*(b.y-a.y)-(a.y-p.y)*(b.x-a.x)>2;
   });
 }
-async function selectRegion(original,options) {
+async function selectRegion(original,options,turns) {
   const {kind,day,teachers,periods,mount,signal}=options;
   let src=original;
   return stage(signal,(done,cancel)=>{
     function render(){
       const ratio=Math.min(1,700/src.width,950/src.height),thumb=makeCanvas(src.width*ratio,src.height*ratio);
       thumb.getContext('2d').drawImage(src,0,0,thumb.width,thumb.height);
+      const source=canvasData(src);
       let points=suggestCorners(canvasData(thumb),kind,periods?.length||12,kind==='day'?teachers.length:0)
         .map(p=>({x:p.x*src.width/thumb.width,y:p.y*src.height/thumb.height}));
-      points=snapHorizontalRules(canvasData(src),points,kind==='day'?teachers.length:0);
+      points=snapHorizontalRules(source,points,kind==='day'?teachers.length:0);
       const sec=frame(mount,kind==='teachers'?'Select teacher information':'Select the '+DAY_NAMES[day]+' grid');
       sec.append(el('p',kind==='teachers'?
         'Outline the numbered rows from the number column through the subject column. Exclude headings and weekday lessons.':
@@ -146,11 +158,11 @@ async function selectRegion(original,options) {
       }));
       const turn=button('Rotate 90°',()=>{
         const c=makeCanvas(src.height,src.width),ct=c.getContext('2d');
-        ct.translate(c.width,0);ct.rotate(Math.PI/2);ct.drawImage(src,0,0);src=c;render();
+        ct.translate(c.width,0);ct.rotate(Math.PI/2);ct.drawImage(src,0,0);src=c;turns=(turns+1)%4;render();
       });
       const next=button('Check grid',()=>{
         if(!shapeValid(points)){error.textContent=scanText('Place all four corners in clockwise order.');return;}
-        done({src,corners:points,teacherColumns:3});
+        done({src,turns,source,corners:points,teacherColumns:3});
       });
       sec.append(holder,bar(field('Corner',sel),field('X %',xp),field('Y %',yp),turn),error,bar(next,button('Cancel scan',cancel)));
       draw();
@@ -159,7 +171,7 @@ async function selectRegion(original,options) {
   });
 }
 function periodIds(options){
-  return (options.periods?.length?options.periods.map(p=>p.id):['1','2','3','4','5','6','6-2','7','8','9','10','11']).map(String);
+  return (options.periods?.length?options.periods:options.profile?.periods??NBIS.periods).map(p=>String(p.id));
 }
 async function selectGrid(image,options,teacherColumns){
   const {mount,signal,kind,teachers}=options, data=canvasData(image);
@@ -212,6 +224,14 @@ async function selectGrid(image,options,teacherColumns){
       ids=next;grid=detectGrid(data,kind,n,kind==='day'?ids.length:teacherColumns);msg.textContent='';populate();return true;
     }
     const fields=bar(field('Teacher rows',count));
+    const language=el('select');
+    for(const [value,label] of [['both','English + Монгол'],['eng','English'],['mon','Монгол']]){
+      // Standard NBIS class codes always require the Latin alphabet.
+      if(value==='mon' && kind==='day' && !options.profile)continue;
+      language.append(el('option',label,{value}));
+    }
+    language.value=options.language||'both';
+    fields.append(field('Text language',language));
     if(kind==='day')fields.append(field('Period IDs',periodField));
     fields.append(button('Detect lines again',rebuild));sec.append(label,holder,fields);
     sec.append(el('p','Choose Row or Column, then drag the nearest line. You can also set its position as a percentage.'),bar(field('Adjust',sel),field('Boundary',line),field('Position %',pos)),msg);
@@ -219,17 +239,24 @@ async function selectGrid(image,options,teacherColumns){
       if(count.valueAsNumber!==grid.ys.length-1 || (kind==='day' && periodField.value.split(',').map(s=>s.trim()).join(',')!==ids.join(','))){
         if(rebuild())msg.textContent=scanText('Check the updated lines, then read the cells.');return;
       }
-      done({grid,ids});
+      if(grid.ys.length>181||grid.xs.length>51||[grid.xs,grid.ys].some(lines=>lines.some((v,i)=>i && v-lines[i-1]<5))){
+        msg.textContent=scanText('The grid lines are too close together. Adjust the crop or the row and column count.');return;
+      }
+      const languages=['eng','mon'].includes(language.value)?[language.value]:['eng','mon'];
+      done({grid,ids,image:data,languages});
     });
     sec.append(bar(next,button('Change crop',()=>done(null)),button('Cancel scan',cancel)));populate();
   });
 }
 export async function calibrate(original,options){
+  let turns=0;
   for(;;){
-    const {src,corners,teacherColumns}=await selectRegion(original,options);
+    const region=await selectRegion(original,options,turns);
+    const {src,source,corners,teacherColumns}=region;
+    turns=region.turns;
     options.onProgress?.(scanText('Correcting image perspective'));
-    const source=canvasData(src),image=rectify(source,corners),structure=await selectGrid(image,options,teacherColumns);
-    if(structure)return {source,corners,image,...structure};
+    const image=rectify(source,corners),structure=await selectGrid(image,options,teacherColumns);
+    if(structure)return {source,corners,turns,...structure};
     original=src;
   }
 }
@@ -246,13 +273,30 @@ export async function reviewHeaders(periods,options){
       a.value=p.start||'';b.value=p.end||'';
       const cells=[id,p.thumb,a,b];
       for(const item of cells){const td=el('td');td.append(item);tr.append(td);}
-      if((!p.start||!p.end)&&ref){const small=el('small','Prior definition '+ref.start+'–'+ref.end);tr.children[1].append(small);}
+      const changed=ref && (p.start!==ref.start || p.end!==ref.end);
+      if(!p.start || !p.end || changed || p.confidence<60){
+        tr.children[1].append(el('small','Check the time against the photo.',{class:'flag'}));
+        if(ref)tr.children[1].append(el('small','Prior definition '+ref.start+'–'+ref.end));
+        if(ref && (!p.start || !p.end))tr.children[1].append(button('Use prior times',()=>{
+          a.value=ref.start;b.value=ref.end;
+        }));
+      }
       table.append(tr);return {id,a,b};
     });
     const msg=el('p','',{role:'alert'});
     sec.append(wrap,msg,bar(button('Confirm period times',()=>{
-      const values=periods.map((p,i)=>({...p,id:inputs[i].id.value.trim(),start:inputs[i].a.value,end:inputs[i].b.value,status:'verified'}));
+      const values=periods.map((p,i)=>{
+        const id=inputs[i].id.value.trim();
+        // The daily view and student export prefer printedId. An explicit
+        // correction must take precedence over a misread numeric heading.
+        return {...p,id,printedId:id===p.id?p.printedId:id,
+          start:inputs[i].a.value,end:inputs[i].b.value,status:'verified'};
+      });
       if(values.some(p=>!p.id||!p.start||!p.end||p.end<=p.start)||new Set(values.map(p=>p.id)).size!==values.length){msg.textContent=scanText('Each period needs a unique ID and an end time later than its start.');return;}
+      if(options.profile && values.some(p=>!options.profile.periods.some(q=>q.id===p.id))){
+        msg.textContent=scanText('Enter the unique period labels, in printed order.')+' '+options.profile.periods.map(p=>p.id).join(', ');
+        return;
+      }
       done(values.map(({thumb,...p})=>p));
     }),button('Cancel scan',cancel)));
   });

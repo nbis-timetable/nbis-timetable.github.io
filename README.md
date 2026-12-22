@@ -2,7 +2,7 @@
 
 [![Classframe tests](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml/badge.svg)](https://github.com/nbis-timetable/nbis-timetable.github.io/actions/workflows/test.yml) · [Release notes for v1.0.0](https://github.com/nbis-timetable/nbis-timetable.github.io/releases/tag/v1.0.0)
 
-**[Open the timetable](https://nbis-timetable.github.io/)** · [Try a practice week](https://nbis-timetable.github.io/practice.html) · [Offline access](#offline-access) · [Roadmap](#roadmap) · [Run locally](#run-locally) · [Report a problem](https://github.com/nbis-timetable/nbis-timetable.github.io/issues)
+**[Open the timetable](https://nbis-timetable.github.io/)** · [Try a practice week](https://nbis-timetable.github.io/practice.html) · [School accounts](#school-accounts) · [Offline access](#offline-access) · [Run locally](#run-locally) · [Report a problem](https://github.com/nbis-timetable/nbis-timetable.github.io/issues)
 
 Classframe turns photos of printed timetables into daily and weekly schedules. Students can check the current lesson, see what comes next and switch between English and Mongolian. Text recognition runs on the device, so the original photos stay in the browser.
 
@@ -12,14 +12,24 @@ Classframe turns photos of printed timetables into daily and weekly schedules. S
 
 I built Classframe with Codex for students at New Beginning International School in Mongolia. The shared timetable covers 14 groups across grades 6–12, sections A and B. As of December 2026, I estimate that 10–50 people use the app.
 
-The clock uses Ulaanbaatar time even if a device is set to a different time zone. The viewer handles split classes, different lunch periods and lessons that still need verification.
+The NBIS clock uses Ulaanbaatar time even if a device is set to a different time zone. The viewer handles split classes, different lunch periods and lessons that still need verification.
+
+## School accounts
+
+The GitHub Pages site serves the public NBIS timetable and personal library. A school operator can also [run Classframe with school accounts](SCHOOLS.md) using Node.js 24 and SQLite. Private schools require a connection. The operator creates accounts and schools. There are no default credentials.
+
+1. On the school server, select **Sign in** and use your issued account. Use the **School** menu to switch between your schools and public NBIS. Your permissions can differ by school.
+2. Open **School details** to see the classes, days, time zone and bell times. To join a school, select your username and share your **Account ID** with that school's administrator.
+3. **New personal draft** offers to copy the current school’s format into a blank timetable on your device. It copies the school name, classes, calendar, time zone, bell times and lunch settings. Only confirm on a device you trust. The timetable, member list and permissions stay on the server.
+4. Publishers and administrators can review and publish a student export. The preview shows the destination, the current term if available, the proposed term, review flags and any classes without lessons. Verify the file against the school’s own records, especially when two schools use similar formats.
+5. Administrators can also edit **School settings** and **Members**. If another editor has changed the list, reopen it and review their changes before trying again.
+6. Sign out before sharing a browser. Signing out leaves the browser's personal drafts and photos in place. Use a separate browser profile for personal work on a shared computer.
+
+**Монгол хэлээр** · Сургуулийн сервер дээр **Нэвтрэх** товчийг дарж, **Сургууль** цэснээс сургуулиа сонгоно уу. Хаалттай хуваарийг үзэхэд интернэт шаардлагатай. Хувийн ноорог, зураг энэ хөтөчид үлдэнэ.
 
 ## Roadmap
 
-I plan to add **multi-school support** so other schools can use Classframe without maintaining their own copy of the code. Today, the shared timetable is specific to New Beginning International School.
-
-- **School profiles.** Make class names, bell times, lunch periods, working days and time zones configurable. Start with a second fictional school and check that switching schools keeps each schedule separate.
-- **Better text recognition (OCR).** Improve how Classframe reads faint grid lines, small room numbers and mixed English and Mongolian text. Use fictional scans with known answers to measure errors and keep uncertain readings available for review.
+The [fictional benchmark](CONTRIBUTING.md#check-photo-recognition) measures OCR on different layouts, small room numbers, shadows and noisy images. Additional examples of challenging layouts can help improve recognition. Use invented data and keep uncertain readings available for review.
 
 ## Offline access
 
@@ -29,7 +39,7 @@ I plan to add **multi-school support** so other schools can use Classframe witho
 
 **Монгол хэлээр** · Интернэттэй үедээ хуваарийг нээгээд **Хуваарийг интернэтгүй үзэхэд бэлэн** гэсэн бичиг гарч ирэхийг хүлээгээрэй. Зураг таних бол **Зураг таних багцыг татах (7 МБ)** товчийг дарна уу.
 
-Offline use requires a browser that supports service workers and site storage. Clearing site data removes offline files and can erase personal drafts. Back up personal timetables before clearing storage.
+Offline access covers the public NBIS timetable, personal library and practice example. It requires a browser that supports service workers and site storage. Clearing site data removes offline files and can erase personal drafts. Back up personal timetables before clearing storage.
 
 ## Try a practice week
 
@@ -53,15 +63,17 @@ To try the editor too, choose **Download practice file** on the example page. Yo
 
 Classframe reads English and Mongolian text on the device using the bundled Tesseract models. You can review and correct the readings before saving. No account or API key is required.
 
-1. Choose **Create timetable**, name the draft, then select **Save draft and open library**. Under **Drafts**, choose **Continue** and enter the academic year and term.
+1. Choose **Create timetable** and name the draft. For a different school, select **Customize the NBIS format for another school** and enter the school's settings. Select **Save draft and open library**. Under **Drafts**, choose **Continue** and enter the academic year and term.
 2. Choose a clear JPEG, PNG or WebP image of the numbered teacher list. Each image can be up to 16 MiB and 32 megapixels. Select the row numbers, names and subjects, excluding the headings.
-3. Check the grid lines and choose **Read selected cells**. Correct the rows, then select **Confirm teacher database**. Start each new timetable with its own roster.
-4. Add a photo for each weekday. If the first image also contains Monday’s lessons, choose **Use teacher photo**. Check the crop, row lines and period times. Faint lines and small room numbers can be hard to read.
-5. Compare uncertain entries with the original. Mark all five days reviewed, check lunch settings, then choose **Save and activate**.
+3. Check the grid lines. Leave **Text language** on **English + Монгол** for mixed print. You can also select a single language for the roster and each weekday. The standard NBIS weekday format requires English for the Latin class codes. Choose **Read selected cells**. Correct the rows, then select **Confirm teacher database**. Start each new timetable with its own roster.
+4. Add a photo for each scheduled day. For a batch, assign each photo to its day and confirm the crop on each sheet. The selected language carries over to the next sheet. If the first image also contains the first day's lessons, choose **Use teacher photo**. Check the crop, row lines and period times. Faint lines and small room numbers can be hard to read.
+5. In **Review schedule**, use **Check OCR first** to find low scores, second readings, unclear grids and ambiguous marks. In **Edit**, select **View scanned cell** to see the original crop for a new scan. Use **Source photo** for older scans and to check surrounding cells. The OCR score is a recognition hint. Even high scores can confuse similar letters or digits. **Edit** shows the whole-cell reading when a separate room reading or code correction changed it. Check small rooms, merged cells and faint marks against **Source photo**. Mark every scheduled day reviewed, check lunch settings, then choose **Save and activate**.
+
+For best results, fill the frame with the grid, avoid glare and keep the period headings visible. Use **Rotate 90°** to make the rows upright. The scanner can read horizontal and vertical time ranges. If it cannot read a time, compare the printed heading with the prior definition before filling it in. If the prior times match the photograph, choose **Use prior times** for an unreadable heading. Always confirm the period times yourself.
 
 ## Data and privacy
 
-Personal schedules, source images and corrections stay in this browser’s IndexedDB. Anyone using the same browser profile can access them. Private browsing or clearing site data can erase them.
+Personal schedules, source images and corrections stay in this browser’s IndexedDB. Anyone using the same browser profile can access them, including any school formats that you explicitly copied. Private browsing or clearing site data can erase them. The optional school server stores accounts, sessions, memberships, school profiles and published student timetable revisions. Private API responses are excluded from the offline cache.
 
 | Library action | What the file contains | How to use it |
 | --- | --- | --- |
@@ -72,7 +84,7 @@ Saving a personal version leaves the shared timetable unchanged. Only the fictio
 
 ## Run locally
 
-From the repository root, start a local server with Python 3.
+For the public site and personal library, start a local server with Python 3 from the repository root. To test accounts and private schools, follow the [school server setup](SCHOOLS.md#run-locally) instead.
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
@@ -86,7 +98,7 @@ Run the tests from the repository root with Node.js 24. No package installation 
 node --test
 ```
 
-The tests cover both languages, the school clock, lunch periods, scan review, private and student exports, offline navigation and recovery after a failed timetable update. GitHub Actions also runs a [mobile-width browser check](checks/offline-browser.mjs) that takes Chrome offline, reloads the app and reconnects.
+The tests cover school permissions, direct API requests, profile formats, both languages, clock and lunch handling, image processing, exports and offline recovery. GitHub Actions also checks [school switching and publishing](checks/schools-browser.mjs), [mobile offline access](checks/offline-browser.mjs) and [real offline OCR](checks/ocr-browser.mjs). See [Check photo recognition](CONTRIBUTING.md#check-photo-recognition) to run the browser checks and benchmark.
 
 ## Maintenance and contributions
 
@@ -97,17 +109,18 @@ Use the [bilingual issue form](https://github.com/nbis-timetable/nbis-timetable.
 | If you want to change… | Start here |
 | --- | --- |
 | Subject names or student export fields | [public-schema.js](docs/public-schema.js) and [public-export.js](docs/public-export.js) |
-| Photo scanning and grid alignment | [scanner.js](docs/scanner.js) and [scanner-geometry.js](docs/scanner-geometry.js) |
+| Photo scanning and grid alignment | [scanner.js](docs/scanner.js), [scanner-image.js](docs/scanner-image.js) and [scanner-geometry.js](docs/scanner-geometry.js) |
 | Lesson timing and lunch | [clock.js](docs/clock.js) and [public-model.js](docs/public-model.js) |
 | Offline files and schedule updates | [sw.js](docs/sw.js), [school-feed.js](docs/school-feed.js) and [offline.js](docs/offline.js) |
 | Drafts and backups | [storage.js](docs/storage.js) and [manage.js](docs/manage.js) |
+| School profiles, accounts and permissions | [School server guide](SCHOOLS.md), [profile.js](docs/profile.js), [school-access.js](docs/school-access.js) and [server](server/) |
 
-The current layout assumes five school days, a numbered teacher roster, grades 6–12 with A/B sections and the Asia/Ulaanbaatar time zone. A different school would need to review these assumptions and supply its own approved branding and data.
+The scanner still expects a numbered teacher roster and a grid of periods for each day. Each school's format can specify its own classes, days, time zone, periods and lunch settings.
 
 <details>
 <summary>Maintainer instructions for updating the school schedule</summary>
 
-GitHub Pages serves the `docs` directory on `main`. After reviewing a student export, run the following commands on a working branch. The first command replaces the local shared feed. Keep the original private backup outside the repository.
+GitHub Pages serves the `docs` directory on `main`. Use this workflow only for an approved public NBIS student export. After reviewing it, run the following commands on a working branch. The first command replaces the public feed. Keep private school data and original backups outside the repository.
 
 ```sh
 node update.mjs /path/to/reviewed-student-export/timetable.json

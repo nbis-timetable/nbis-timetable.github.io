@@ -28,7 +28,7 @@ export function sortLessons(rows) {
     a.period.localeCompare(b.period, undefined, {numeric: true}));
 }
 
-export function validate(rows, expectedDays = []) {
+export function validate(rows, expectedDays = [], klass = '9A') {
   const warnings = [];
   const report = (ids, message, field = '') => warnings.push({ids, message, field});
   const position = r => [r.day, r.period && 'period ' + r.period, r.subject].filter(Boolean).join(' · ') || 'Untitled lesson';
@@ -59,13 +59,15 @@ export function validate(rows, expectedDays = []) {
     }
   }
   for (const d of new Set(expectedDays)) {
-    if (!rows.some(r => r.day === d)) report([], d + ' appears in the source, but has no 9A entries. Check whether it is a free day or a missed lesson.');
+    if (!rows.some(r => r.day === d)) report([], d + ' appears in the source, but has no ' + klass + ' entries. Check whether it is a free day or a missed lesson.');
   }
   return warnings;
 }
 
-export function exportText(rows, format) {
-  const clean = sortLessons(rows).map(r => ({class: '9A', ...makeLesson(r)}));
+// Legacy personal downloads include staff and rooms. Only publicRelease
+// produces a student timetable suitable for the publication API.
+export function exportText(rows, format, klass = '9A') {
+  const clean = sortLessons(rows).map(r => ({class: klass, ...makeLesson(r)}));
   if (format === 'json') return JSON.stringify({schema_version: 1, lessons: clean}, null, 2) + '\n';
   const columns = ['class', ...fields];
   // Protect spreadsheet readers from interpreting user-entered cell formulas.

@@ -1,0 +1,14 @@
+{
+  "name": "Example Academy",
+  "nameMn": "Жишээ сургууль",
+  "timeZone": "Asia/Tokyo",
+  "classes": ["Blue", "Gold"],
+  "weekdays": [0, 1, 2, 3, 5],
+  "periods": [
+    {"id":"1","start":"09:00","end":"09:45"},
+    {"id":"2","start":"09:55","end":"10:40"},
+    {"id":"3","start":"10:50","end":"11:35"},
+    {"id":"4","start":"11:45","end":"12:30"}
+  ],
+  "lunch": {"Blue":"4","Gold":"4"}
+}

@@ -1,3 +1,5 @@
+import {NBIS,exactFields,validTime} from './profile.js';
+
 // Only these public labels can cross from a private timetable into the student feed.
 export const publicSubjects = Object.freeze({
   Business:'Бизнес',Art:'Урлаг',
@@ -18,7 +20,7 @@ for (const [en, mn] of Object.entries(publicSubjects)) {
 }
 
 export function canonicalSubject(label) {
-  if (typeof label === 'string') return subjectNames.get(label.trim().toLowerCase());
+  if (typeof label === 'string') return subjectNames.get(label.normalize('NFKC').replace(/[\u200b\ufeff]/gu,'').trim().replace(/\s+/gu,' ').toLowerCase());
 }
 
 export function localizedSubject(label, language) {
@@ -28,34 +30,44 @@ export function localizedSubject(label, language) {
 }
 
 export const publicCategories = ['Standard','Checkpoint','IGCSE','AS & A Level','ASC','CT','Mentoring','Other','ЭМ'];
-export const CLASSES = Array.from({length:7},(_,i)=>[i+6+'A',i+6+'B']).flat();
+export const CLASSES = NBIS.classes;
 const validPeriod=s=>typeof s==='string' && /^\d{1,2}(?:-\d{1,2})?$/.test(s);
-const validTime=s=>typeof s==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s);
 function requireValue(condition){if(!condition)throw Error('Invalid public timetable. Check the approved fields and period definitions.')}
-function exactKeys(obj,keys){
-  requireValue(obj && typeof obj==='object' && !Array.isArray(obj));
-  requireValue(Object.keys(obj).length===keys.length && keys.every(k=>Object.hasOwn(obj,k)));
-}
-function classes(values){
-  requireValue(Array.isArray(values) && values.length<=CLASSES.length && new Set(values).size===values.length && values.every(c=>CLASSES.includes(c)));
-}
-export function validatePublic(v){
-  exactKeys(v,['schema','year','term','edition','days','lunch']);
-  requireValue(v.schema===1 && typeof v.year==='string' && /^\d{4}[–-]\d{4}$/.test(v.year) && typeof v.term==='string' && /^\d{1,2}$/.test(v.term));
-  requireValue(typeof v.edition==='string' && /^[0-9a-f]{12}$/.test(v.edition) && Array.isArray(v.days) && v.days.length===5);
+
+// The static NBIS publisher deliberately accepts only the original schema.
+// Private publications use a separately authorized profile from the server.
+export function validatePublic(v,profile){
+  const {weekdays,classes,periods}=profile??NBIS;
+  const allowed=new Set(classes),ids=new Set(periods.map(p=>p.id));
+  function group(values){
+    requireValue(Array.isArray(values) && values.length<=classes.length &&
+      new Set(values).size===values.length && values.every(c=>allowed.has(c)));
+  }
+  requireValue(exactFields(v,['schema','year','term','edition','days','lunch']));
+  requireValue(v.schema===1 ? weekdays.join(',')==='0,1,2,3,4' : profile && v.schema===2);
+  requireValue(typeof v.year==='string' && /^\d{4}[–-]\d{4}$/.test(v.year) &&
+    typeof v.term==='string' && /^\d{1,2}$/.test(v.term));
+  requireValue(typeof v.edition==='string' && /^[0-9a-f]{12}$/.test(v.edition) &&
+    Array.isArray(v.days) && v.days.length===weekdays.length);
   requireValue(v.lunch && typeof v.lunch==='object' && !Array.isArray(v.lunch));
-  for(const [klass,id] of Object.entries(v.lunch))requireValue(CLASSES.includes(klass)&&validPeriod(id));
-  for(const day of v.days){
-    exactKeys(day,['periods']);const ids=new Set();
+  for(const [klass,id] of Object.entries(v.lunch))requireValue(allowed.has(klass) && (profile?ids.has(id):validPeriod(id)));
+  for(const [i,day] of v.days.entries()){
+    requireValue(exactFields(day,v.schema===1?['periods']:['weekday','periods']));
+    if(v.schema===2)requireValue(day.weekday===weekdays[i]);
     requireValue(Array.isArray(day.periods) && day.periods.length>0 && day.periods.length<=50);
+    const seen=new Set();
     for(const p of day.periods){
-      exactKeys(p,['id','label','start','end','lessons','review']);
-      requireValue(validPeriod(p.id)&&validPeriod(p.label)&&!ids.has(p.id)&&validTime(p.start)&&validTime(p.end)&&p.start<p.end);
-      ids.add(p.id);classes(p.review);requireValue(Array.isArray(p.lessons));
+      requireValue(exactFields(p,['id','label','start','end','lessons','review']));
+      requireValue((profile ? ids.has(p.id) && (p.label===p.id || validPeriod(p.label)) : validPeriod(p.id)&&validPeriod(p.label)) &&
+        !seen.has(p.id) && validTime(p.start) && validTime(p.end) && p.start<p.end);
+      seen.add(p.id);
+      group(p.review);
+      requireValue(Array.isArray(p.lessons));
       for(const lesson of p.lessons){
-        exactKeys(lesson,['subject','category','classes']);
+        requireValue(exactFields(lesson,['subject','category','classes']));
         requireValue(typeof lesson.subject==='string' && Object.hasOwn(publicSubjects,lesson.subject) && publicCategories.includes(lesson.category));
-        classes(lesson.classes);requireValue(lesson.classes.length>0);
+        group(lesson.classes);
+        requireValue(lesson.classes.length>0);
       }
     }
   }

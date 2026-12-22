@@ -20,7 +20,7 @@ async function stopServer() {
   await stopped;
   server = undefined;
 }
-const browser = await chromium.launch({channel:'chrome'});
+const browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:'chrome'});
 try {
   await startServer();
   const session = await browser.newContext({viewport:{width:390, height:844}});
@@ -30,6 +30,7 @@ try {
   const viewer = await session.newPage();
   await viewer.goto(origin);
   await viewer.getByText('Timetable ready offline', {exact:true}).waitFor();
+  assert.equal(await viewer.locator('#signIn').count(),0);
   const initial = await viewer.locator('.meta').innerText();
   assert.match(initial, /Edition [a-f0-9]+/);
   await viewer.getByRole('button', {name:/Save scanner/}).click();
@@ -56,6 +57,12 @@ try {
   await viewer.getByRole('combobox', {name:'Class', exact:true}).selectOption({label:'Class 9B'});
   await viewer.getByRole('heading', {name:'Class 9B timetable'}).waitFor();
   console.log('The same edition opened offline and class switching works.');
+
+  const unavailable=await session.newPage();
+  await unavailable.goto(origin+'?school=academy');
+  await unavailable.getByText('Private schools require the Classframe school server.').waitFor();
+  assert.equal(await unavailable.locator('#grid,#signIn,#classSelect').count(),0);
+  await unavailable.close();
 
   await saved.bringToFront();
   await saved.reload();

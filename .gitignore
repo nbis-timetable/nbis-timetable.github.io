@@ -2,6 +2,12 @@
 !/.gitignore
 !/README.md
 !/update.mjs
+!/SCHOOLS.md
+!/server/
+!/server/store.mjs
+!/server/http.mjs
+!/server/admin.mjs
+!/server/example-school.json
 !/docs/
 /docs/*
 !/docs/.nojekyll
@@ -12,6 +18,9 @@
 !/docs/ui.js
 !/docs/icons.js
 !/docs/clock.js
+!/docs/profile.js
+!/docs/profile-form.js
+!/docs/school-access.js
 !/docs/public-schema.js
 !/docs/timetable.json
 !/docs/assets/
@@ -25,6 +34,8 @@
 !/docs/public-export.js
 !/docs/public-model.js
 !/docs/scanner-geometry.js
+!/docs/scanner-image.js
+!/docs/scanner-worker.js
 !/docs/scanner-ui.js
 !/docs/scanner.css
 !/docs/scanner.js
@@ -48,6 +59,9 @@
 # Reviewed project files only. Keep real rosters, backups and photos ignored.
 !/test/
 !/test/classframe.test.mjs
+!/test/scanner.test.mjs
+!/test/schools.test.mjs
+!/test/profiles.test.mjs
 !/docs/examples/
 !/docs/examples/Classframe-demo.json
 !/LICENSE
@@ -66,4 +80,6 @@
 !/.github/workflows/test.yml
 !/checks/
 !/checks/offline-browser.mjs
+!/checks/ocr-browser.mjs
+!/checks/schools-browser.mjs
 !/RELEASES.md

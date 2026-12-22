@@ -31,7 +31,14 @@ function render() {
   const status = byId('offlineState');
   const route = new URLSearchParams(location.search);
   const isViewer = !['new','library','mine'].some(k => route.has(k));
-  if (registrationFailed || (isViewer && feed && !feed.saved)) {
+  if (route.has('school')) {
+    status.textContent = t('Private school · Sign-in and an internet connection required.',
+      'Хаалттай сургууль · Нэвтрэх болон интернэт холболт шаардлагатай.');
+    if (offline) warning.textContent = t('Offline · Reconnect to check access.',
+      'Интернэтгүй · Эрхээ шалгуулахын тулд дахин холбогдоно уу.');
+    byId('saveOcr').hidden=true;
+    return;
+  } else if (registrationFailed || (isViewer && feed && !feed.saved)) {
     status.textContent = t('Offline storage unavailable in this browser.', 'Энэ хөтөчид офлайн хадгалах боломжгүй.');
   } else if (worker && !isViewer) {
     status.textContent = t('Personal library ready offline', 'Хуваарийн санг интернэтгүй ашиглахад бэлэн');

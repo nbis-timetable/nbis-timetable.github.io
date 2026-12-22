@@ -1,35 +1,61 @@
 import {liveForDay} from './clock.js';
 export {schoolClock,minute} from './clock.js';
 import { clockTime, weekdays } from './timetable.js';
+import {NBIS,profileFor,validateProfile,validTime} from './profile.js';
 
-export const DAYS = weekdays.slice(0, 5);
-export const CLASSES = Array.from({ length: 7 }, (_, i) => [i + 6 + 'A', i + 6 + 'B']).flat();
+export const DAYS = NBIS.weekdays.map(i=>weekdays[i]);
+export const CLASSES = NBIS.classes;
 export const CATEGORIES = ['Standard', 'Checkpoint', 'IGCSE', 'AS & A Level', 'ASC', 'CT', 'Mentoring', 'Meeting', 'ЭМ', 'Other', 'Needs verification'];
-export const BASE = [
-  ['1','08:00','08:40'], ['2','08:45','09:25'], ['3','09:30','10:10'],
-  ['4','10:20','11:00'], ['5','11:05','11:45'], ['6','11:50','12:30'],
-  ['6-2','12:15','12:55'], ['7','13:00','13:40'], ['8','13:45','14:25'],
-  ['9','14:30','15:10'], ['10','15:15','15:55'], ['11','16:00','16:40']
-].map(([id,start,end])=>({id,start,end}));
+export const BASE = NBIS.periods;
 /** @returns {string} */
 export const uid = () => crypto.randomUUID();
 export const clone = value => structuredClone(value);
-export function newVersion() {
+export function newVersion(profile=NBIS) {
   const now = new Date().toISOString();
-  return {schema:2, id:uid(), name:'', year:'', term:'', created:now, modified:now, revision:0,
+  const format=profile===NBIS ? {schema:2} : {schema:3,profile:clone(validateProfile(profile))};
+  return {...format, id:uid(), name:'', year:'', term:'', created:now, modified:now, revision:0,
     teachers:[], confirmed:false, teacherSource:null, verification:'review', photos:{},
-    days:DAYS.map(()=>({periods:clone(BASE), cells:[], scanned:false, reviewed:false})),
-    lunch:{'9A':'6-2'}};
+    days:profile.weekdays.map(()=>({periods:clone(profile.periods), cells:[], scanned:false, reviewed:false})),
+    lunch:clone(profile.lunch)};
 }
-export function parseRaw(raw) {
-  const compact = String(raw ?? '').trim().toUpperCase().replace(/\s+/g,'');
-  const match = compact.match(/^(1[012]|[6-9])(AB|A\/B|A|B)(\d{1,4}|NE|ПЕ|РЕ|PE)?(CT)?$/u);
-  if (!match) return {classes:[], room:compact.match(/^ASC(\d+)$/)?.[1] || '', ct:false};
+const classCode = /^(1[012]|[6-9])(AB|A\/B|A|B)(\d{1,4}|NE|ПЕ|РЕ|PE)?(CT)?$/u;
+// The bilingual recognizer can mix alphabets in a single label. Only
+// normalize a complete timetable code, never a teacher name or arbitrary text.
+export function timetableCode(raw) {
+  const compact = String(raw ?? '').normalize('NFKC').toUpperCase()
+    .replace(/[\s\u00ad\u200b-\u200d\ufeff]/gu,'').replace(/[⁄∕]/gu,'/')
+    .replace(/А/gu,'A').replace(/В/gu,'B').replace(/С/gu,'C').replace(/Т/gu,'T');
+  return classCode.test(compact) || /^ASC\d*$/u.test(compact) ? compact : '';
+}
+// Build once for a scanned sheet, since a custom grid can contain 9,000 cells.
+// Normalize OCR spacing only when the result is unambiguous in this school.
+function classLookup(profile){
+  const exact=new Map(),normalized=new Map();
+  const key=value=>value.normalize('NFKC').toUpperCase().replace(/[\u200b\ufeff]/gu,'').replace(/\s+/gu,' ').trim();
+  for(const name of profile.classes){
+    const label=key(name);
+    exact.set(name.normalize().toUpperCase(),name);
+    normalized.set(label,normalized.has(label)?null:name);
+  }
+  return part=>exact.get(part.trim().normalize().toUpperCase())??normalized.get(key(part));
+}
+export function parseRaw(raw,profile=NBIS,lookup) {
+  if(!String(raw??'').trim())return {classes:[],room:'',ct:false};
+  if(profile!==NBIS){
+    const matches=String(raw).split(/[,，+&/]/u).map(lookup??classLookup(profile));
+    if(matches.every(Boolean) && new Set(matches).size===matches.length)
+      return {classes:matches,room:'',ct:false};
+  }
+  const compact = timetableCode(raw);
+  const match = compact.match(classCode);
+  if (!match) return {classes:[], room:profile===NBIS?compact.match(/^ASC(\d+)$/)?.[1] || '':'', ct:false};
   const [ , grade, group, room, ct] = match;
-  return {classes:(group.length===1?[group]:['A','B']).map(s=>grade+s), room:room ?? '', ct:!!ct};
+  const classes=(group.length===1?[group]:['A','B']).map(s=>profile.classes.find(k=>k.toUpperCase()===grade+s));
+  if(classes.some(k=>!k))return {classes:[],room:'',ct:false};
+  return {classes, room:room ?? '', ct:!!ct};
 }
-export function makeCell(v, row, period, raw='', category='Standard', status='verified') {
-  const read = parseRaw(raw);
+export function makeCell(v, row, period, raw='', category='Standard', status='verified', lookup) {
+  const read = parseRaw(raw,profileFor(v),lookup);
   return {id:uid(), versionId:v.id, row, period, raw, original:raw, classes:read.classes,
     room:read.room, category:read.ct?'CT':category, status};
 }
@@ -52,16 +78,20 @@ export function confirmTeachers(v) {
 }
 export function setDayScan(v, day, result) {
   if (!v.confirmed || !v.teacherSource) throw Error('Confirm this version’s teacher database before scanning weekdays.');
+  if(!Number.isInteger(day) || !v.days[day])throw Error('Choose a scheduled day.');
   const periods = (result.periods || v.days[day].periods).map(p=>({...p,id:String(p.id)}));
   const rows = new Set(v.teachers.map(t=>t.row)), ids = new Set(periods.map(p=>p.id));
+  if(ids.size!==periods.length || v.schema===3 && periods.some(p=>!v.profile.periods.some(q=>q.id===p.id)))
+    throw Error('Check the period IDs against the timetable format.');
   const seen = new Set();
+  const lookup=v.schema===3?classLookup(v.profile):undefined;
   const cells = result.cells.map(c=>{
     if (!rows.has(c.row) || !ids.has(String(c.period))) throw Error('Scan contains an unknown teacher row or period.');
     const key = c.row + '/' + c.period;
     if (seen.has(key)) throw Error('Scan contains a duplicate grid position.');
     seen.add(key);
     const category = CATEGORIES.includes(c.category) ? c.category : 'Needs verification';
-    const created = makeCell(v,c.row,String(c.period),String(c.raw||''),category,c.status==='verified' && category!=='Needs verification'?'verified':'review');
+    const created = makeCell(v,c.row,String(c.period),String(c.raw||''),category,c.status==='verified' && category!=='Needs verification'?'verified':'review',lookup);
     return {...created, confidence:c.confidence ?? null, geometry:c.geometry ?? c.bounds ?? null, scan:c};
   });
   if (!periods.length || seen.size !== v.teachers.length*periods.length) throw Error('Grid is incomplete. Check the selected bounds and try again.');
@@ -69,23 +99,27 @@ export function setDayScan(v, day, result) {
 }
 export function validateVersion(v) {
   const fail = msg=>{throw Error(msg)};
-  if (!v || v.schema!==2 || typeof v.id!=='string' || !v.id || !v.confirmed || !v.teacherSource ||
+  const profile=v?.schema===3?validateProfile(v.profile):NBIS;
+  const configured=new Set(profile.periods.map(p=>p.id));
+  if (!v || ![2,3].includes(v.schema) || typeof v.id!=='string' || !v.id || !v.confirmed || !v.teacherSource ||
       ![v.name,v.year,v.term].every(s=>typeof s==='string' && s.trim()) ||
-      !Array.isArray(v.teachers) || !v.teachers.length || !Array.isArray(v.days) || v.days.length!==5)
+      !Array.isArray(v.teachers) || !v.teachers.length || !Array.isArray(v.days) || v.days.length!==profile.weekdays.length)
     fail('Incomplete timetable or unsupported backup format.');
   if (![v.created,v.modified].every(date=>typeof date==='string' && Number.isFinite(Date.parse(date)))) fail('Invalid timetable date.');
   const rows = new Set(v.teachers.map(t=>t.row));
   if (rows.size!==v.teachers.length || v.teachers.some(t=>t.versionId!==v.id || !Number.isInteger(t.row) || t.row<1 || !t.name?.trim() || !t.subject?.trim())) fail('Invalid teacher database.');
-  if (!v.lunch || Object.entries(v.lunch).some(([k,p])=>!CLASSES.includes(k)||typeof p!=='string')) fail('Invalid class lunch settings.');
+  if (!v.lunch || typeof v.lunch!=='object' || Array.isArray(v.lunch) ||
+      Object.entries(v.lunch).some(([k,p])=>!profile.classes.includes(k)||typeof p!=='string'||v.schema===3&&!configured.has(p))) fail('Invalid class lunch settings.');
   const allIds = new Set();
   for (const d of v.days) {
-    if (!d.scanned || !d.reviewed || !Array.isArray(d.periods) || !d.periods.length || !Array.isArray(d.cells)) fail('Scan and review all five weekdays before saving.');
+    if (!d.scanned || !d.reviewed || !Array.isArray(d.periods) || !d.periods.length || !Array.isArray(d.cells)) fail('Scan and review all scheduled days before saving.');
     const periods = new Set(d.periods.map(p=>p.id));
-    if (periods.size!==d.periods.length || d.periods.some(p=>typeof p.id!=='string' || !p.id || !clockTime(p.start) || !clockTime(p.end) || p.start>=p.end)) fail('Check the period identifiers and start and end times.');
+    const time=v.schema===3?validTime:clockTime;
+    if (periods.size!==d.periods.length || d.periods.some(p=>typeof p.id!=='string' || !p.id || v.schema===3&&!configured.has(p.id) || !time(p.start) || !time(p.end) || p.start>=p.end)) fail('Check the period identifiers and start and end times.');
     const coverage = new Set();
     for (const c of d.cells) {
       if (c.versionId!==v.id || !rows.has(c.row) || !periods.has(c.period) || !c.id || allIds.has(c.id) ||
-          !Array.isArray(c.classes) || c.classes.some(k=>!CLASSES.includes(k)) || typeof c.raw!=='string' ||
+          !Array.isArray(c.classes) || c.classes.some(k=>!profile.classes.includes(k)) || typeof c.raw!=='string' ||
           !['verified','review'].includes(c.status) || !CATEGORIES.includes(c.category)) fail('A lesson contains invalid data or belongs to a different version.');
       allIds.add(c.id);coverage.add(c.row+'/'+c.period);
     }
@@ -104,8 +138,8 @@ export function classDay(v, day, klass) {
     const uncertain=!d.scanned || !d.reviewed || cells.some(c=>c.status==='review' && !c.classes.length && !['Meeting','ASC','Mentoring'].includes(c.category));
     const type=v.lunch[klass]===p.id?'lunch':lessons.length?'lesson':uncertain?'review':'empty';
     return {...p,lessons,uncertain,type};
-  });
+  }).sort((a,b)=>a.start.localeCompare(b.start));
   const last=slots.findLastIndex(s=>s.type==='lesson' || s.type==='review');
   return slots.map((s,i)=>({...s,type:s.type==='empty'?(i>last?'end':'free'):s.type}));
 }
-export function live(v,klass,date=new Date()){return liveForDay(day=>classDay(v,day,klass),date)}
+export function live(v,klass,date=new Date()){return liveForDay(day=>classDay(v,day,klass),date,profileFor(v))}

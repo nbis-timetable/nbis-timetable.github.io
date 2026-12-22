@@ -1,7 +1,7 @@
 // Corrections confirmed for the printed November 2026 timetable only.
 const labels=['1','2','3','4','5','6','6-2','7','8','9','10','11'];
 export function applyTermCorrections(v){
-  if(v?.id!=='nbis-2026-11-23'||v.termCorrections===1)return false;
+  if(v?.schema!==2||v.id!=='nbis-2026-11-23'||v.termCorrections===1)return false;
   const teacherAt=new Map(v.teachers.map(t=>[t.row,t.subject]));
   let changed=false;
   for(const [day,d] of v.days.entries()){

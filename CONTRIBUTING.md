@@ -20,12 +20,41 @@ Follow the [local setup](README.md#run-locally). Use a branch for one change at 
 - **Scanning changes** should use invented data. Include the expected cells and describe what the old reading missed.
 - **Timetable changes** should check lesson boundaries and the school time zone. Keep class groups distinct from individual users.
 - **Export changes** should verify that private names, images and room numbers stay out of the public file.
+- **School changes** should exercise direct requests using separate schools and accounts. Test read and write permissions, revoked access, unsupported fields, stale revisions and the original public NBIS path. Keep all fixtures fictional.
+
+## Check photo recognition
+
+Run `node --test test/scanner.test.mjs` for the image, grid and extraction tests. For real OCR, use Node.js 24, Python 3, Google Chrome and the same Playwright package as CI. The browser check starts its own local server and uses a fresh profile.
+
+```sh
+npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+node checks/ocr-browser.mjs
+node checks/ocr-browser.mjs --benchmark
+node checks/offline-browser.mjs
+node checks/schools-browser.mjs
+```
+
+The browser checks accept `CHROME_PATH` if you have Chromium, for example `CHROME_PATH=/usr/bin/chromium node checks/ocr-browser.mjs`. The OCR check saves the scanner, takes the browser offline and reads the practice roster and Monday sheet using the suggested crop. It asserts the roster fields, time ranges, lessons, empty cells and review status. It also tests rotated source crops, saved days on cancellation, same-language worker reuse and a fresh worker after a language change. In a separate check, a repeated identical sheet must require no new recognition jobs. A fresh browser profile checks language selection, worker cleanup after a missing model, a successful retry and manual period corrections.
+
+The 19-sheet benchmark reports mismatches for the roster, all five practice days and 13 generated sheets with varied type, subscripts, contrast, vertical headings in both directions, shadows, noise, JPEG downsampling and custom class labels. It measures the largest suggested corner error in source pixels, then uses the known crop to isolate recognition. As in the editor, prior period definitions are available. It scores the suggested fields before supplying the correct IDs and times to continue. Compare the following on the same machine, browser and fonts over several runs.
+
+- `correct / filled` counts matching roster fields or lesson codes. Code comparisons ignore spaces and case. The two custom fixtures include multi-word class names.
+- `empty / blanks` counts expected blanks with no returned text. `falseBlanks` counts printed lessons incorrectly accepted as verified blanks.
+- `times` counts columns with the correct period ID and both times. `calls` counts recognition jobs including retries. `reused` counts exact matches with identical OCR settings in the same worker’s bounded in-memory cache. The benchmark starts a new worker per sheet. `ms` measures elapsed time per sheet including calibration, worker startup and automated UI interactions.
+
+The final JSON summary gives matching and total counts as pairs. To compare revisions, run the same script by absolute path from each checkout’s root so it serves that revision’s `docs/`. Use the reported differences to inspect regressions. The benchmark permits recognition mismatches so difficult inputs remain measurable. Its synthetic scores do not estimate accuracy on real phone photos.
+
+When updating Tesseract.js, run the OCR and offline browser checks. The image helper sends grayscale PGM data directly to the bundled reader. The startup script in `docs/scanner-worker.js` uses the worker’s initialization messages to close it on failure, before the library exposes a termination handle. Check both behaviors against the new runtime.
+
+## Check private schools
+
+Run `node --test test/schools.test.mjs test/profiles.test.mjs` and `node checks/schools-browser.mjs`. The browser check starts an isolated local Node server with a temporary in-memory database. It covers switching roles between schools, reviewing a student export, copying a format into a private draft, conflicting membership changes, replacing a file during review, switching accounts during edits, signing out across tabs and reconnecting after losing access. See [the server guide](SCHOOLS.md) for manual testing.
 
 ## Check offline changes
 
 Use a local test profile. Open the app while the server is running and wait for **Timetable ready offline**. Stop the local server, then reload the timetable, the library and the practice page. The saved school timetable should include a warning and its last successful check time. Restart the server and reload to confirm the warning clears.
 
-Keep new static dependencies in the service worker’s file list. Bump the app cache version when changing that list. Bump the OCR cache version when replacing scanner models or runtime files. Never cache private backups or arbitrary requests.
+Keep new static dependencies in the service worker’s file list and the server’s public asset list. Bump the app cache version when changing that list. Bump the OCR cache version when replacing scanner models or runtime files. Keep API requests, private schedules and backups out of the cache.
 
 ## Submit a change
 

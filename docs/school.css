@@ -52,7 +52,7 @@ dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);bor
 @media(max-width:390px){#brand{font-size:16px;gap:5px}.navlink svg{display:none}.schoolname{font-size:12px}}
 @media print{@page{size:landscape;margin:8mm}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}body{background:white;font-size:11px}main{width:100%}#bar,footer,.introactions,.now,.sheethead,.daytabs,.tools,#toast,dialog{display:none!important}.intro{padding:0 0 8px}.sheet{box-shadow:none;margin:0}.schedule.week{min-width:0}.scroll{overflow:visible}.schedule td,.schedule th,.lessonbtn{font-size:10px}.lessonbtn{min-height:22px;padding:3px}.schedule tbody th{font-size:10px;padding:3px}.schedule tr{break-inside:avoid}.legend{font-size:9px}}
 
-.dayshort{display:none}@media(max-width:700px){.sheet .daytabs{display:grid;grid-template-columns:repeat(5,1fr)}.daylong{display:none}.dayshort{display:inline}.sheet .daytabs button{min-height:42px}}
+.dayshort{display:none}@media(max-width:700px){.sheet .daytabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.daylong{display:none}.dayshort{display:inline}.sheet .daytabs button{min-height:42px;padding-inline:2px}}
 
 [hidden]{display:none!important}
 @media screen and (max-width:440px){
@@ -69,3 +69,30 @@ dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);bor
 #offlineTools {display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding-top:18px;color:var(--muted);font-size:13px}
 #offlineTools button[hidden] {display:none}
 @media print {#offlineTools {display:none}}
+
+#schoolAccess{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+#schoolAccess .tools,.intro>div,.introactions,.memberList .version>div{min-width:0;max-width:100%}
+#schoolAccess .field{display:flex;align-items:center;gap:10px}
+#schoolSelect{max-width:min(52vw,25rem)}
+.schoolname,#modalTitle,#account,.memberList,.format,.schoolMessage,footer,.intro h1,#studentPreview{overflow-wrap:anywhere}
+.schoolMessage,main>form.panel{margin-top:24px}
+.schoolMessage a{color:var(--accent);border:1px solid var(--line);border-radius:8px;text-decoration:none;padding:8px 12px}
+main>form.panel{max-width:900px;margin-inline:auto}
+.format,.accessForm{display:grid;gap:12px;border:0;padding:0;min-width:0;margin:14px 0}
+.schooldays{display:flex;flex-wrap:wrap;gap:5px 16px;border:1px solid var(--line);border-radius:8px;font-size:14px;margin:0;min-width:0}
+.schooldays .check{margin:4px 0}
+.format textarea{resize:vertical;min-width:0;width:100%;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:500 14px/1.65 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.format:disabled :is(input,textarea){opacity:1;color:var(--ink)}
+.accessForm .actions{margin:0}
+.memberList{margin-block:14px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.memberList .tools{align-items:end}
+#studentPreview details{border-top:1px solid var(--line);margin-top:8px;padding-block:8px}
+#studentPreview summary{cursor:pointer;color:var(--accent);font-weight:620}
+#studentPreview details p,#modalContent>p{margin-block:10px;font-size:14px}
+#studentPreview .check{flex-wrap:wrap}
+.schedule th small{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){.intro,.introactions{flex-wrap:wrap}#schoolAccess .tools{gap:6px}}
+@media(max-width:700px){#schoolAccess{gap:8px;padding:10px 0}#schoolAccess .btn{padding-inline:9px}.memberList .version{gap:6px}.memberList .version h3{margin:0}}
+@media print{#schoolAccess{display:none}}
+.sourceCrop{margin:12px 0}
+.sourceCrop canvas{display:block;width:min(100%,360px);max-height:170px;object-fit:contain;object-position:left}

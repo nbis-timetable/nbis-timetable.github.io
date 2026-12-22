@@ -3,14 +3,15 @@
 const root = new URL('./', self.location.href);
 const key = path => new URL(path, root).href;
 const prefix = 'classframe:' + root.pathname + ':assets:';
-const version = '1';
+const version = '3';
 const appCache = prefix + version;
 const ocrCache = prefix + 'ocr-1';
 const core = [
   'index.html', 'entry.js', 'school.css', 'school.js', 'offline.js', 'school-feed.js',
+  'profile.js', 'profile-form.js', 'school-access.js',
   'ui.js', 'clock.js', 'icons.js', 'public-model.js', 'public-schema.js', 'public-export.js',
   'model.js', 'manage.js', 'generator.js', 'storage.js', 'term-corrections.js', 'timetable.js',
-  'scanner.js', 'scanner-geometry.js', 'scanner-ui.js', 'scanner.css',
+  'scanner.js', 'scanner-geometry.js', 'scanner-image.js', 'scanner-ui.js', 'scanner-worker.js', 'scanner.css',
   'assets/brand.svg', 'assets/inter.woff2',
   'practice.html', 'practice.js', 'practice.css', 'examples/Classframe-demo.json'
 ].map(key);
@@ -71,7 +72,9 @@ async function respond(request, url, model) {
     if (!response.ok || response.redirected || (html && !url.endsWith('.html'))) {
       return saved || response;
     }
-    if (!model && cache) {
+    // Keep navigation URLs with school IDs out of the shared shell entry.
+    if (!model && cache && !new URL(request.url).searchParams.has('school') &&
+        !response.headers.get('cache-control')?.includes('no-store')) {
       try { await cache.put(url, response.clone()); } catch { /* Keep the live response. */ }
     }
     return response;
@@ -87,7 +90,8 @@ self.addEventListener('fetch', event => {
   const r = event.request;
   if (r.method !== 'GET' || r.headers.has('range')) return;
   const url = new URL(r.url);
-  if (url.origin !== root.origin) return;
+  // Private requests always go directly to the network, even on navigation.
+  if (url.origin !== root.origin || url.pathname.startsWith(root.pathname+'api/')) return;
   // The query selects a view in entry.js. All editor routes use the same shell.
   if (r.mode === 'navigate') {
     url.search = '';

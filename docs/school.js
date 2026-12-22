@@ -1,15 +1,17 @@
 import {loadSchoolFeed} from './school-feed.js';
 import {setFeedStatus} from './offline.js';
-import {curriculumSubject} from './public-schema.js';
+import {curriculumSubject,publicSubjects} from './public-schema.js';
 import {icon} from './icons.js';
-import {CLASSES,DAYS,classDay,schoolClock,live} from './public-model.js';
-import {publicSubjects} from './public-schema.js';
-import {$,control,esc,prefs,savePrefs,T,dayLabel,category,tone,iconText,btn,options,label,modal,close,toast,bind} from './ui.js';
+import {classDay,live} from './public-model.js';
+import {schoolTitle,zoneName,todayIndex,dayTabs,$,control,esc,prefs,savePrefs,T,dayLabel,category as categoryLabel,tone,iconText,btn,options,label,modal,close,bind} from './ui.js';
+import {NBIS} from './profile.js';
+import {schoolAccess} from './school-access.js';
 
-
-let v, selectedDay=Math.min(schoolClock().day,4);
-if(schoolClock().day>4)selectedDay=0;
-const school=()=>T('New Beginning International School','Шинэ эхлэл олон улсын сургууль');
+const route=new URLSearchParams(location.search);
+const privateView=route.has('school');
+let v,profile=NBIS,klass=prefs.klass,selectedDay=todayIndex(profile);
+const school=()=>esc(schoolTitle(profile));
+const category=value=>categoryLabel(value,profile);
 const suffix=()=>T('Term '+v.term,v.term+'-р улирал');
 const catDot=c=>'<i aria-hidden="true" class="dot '+tone(c)+'"></i>';
 const settingIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M3 6h6m4 0h8M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>';
@@ -24,10 +26,10 @@ function header(){
     '<span class="navlink on">'+iconText('calendar',T('Timetable','Хуваарь'))+'</span><button id="libraryNav" class="navlink">'+iconText('book',T('My timetables','Миний хуваарь'))+'</button></nav>'+
     '<button class="btn settings" id="settings" aria-label="'+T('Settings','Тохиргоо')+'">'+settingIcon+'<span>'+T('Settings','Тохиргоо')+'</span></button></div>';
   bind('libraryNav',()=>location.assign('?library'));bind('settings',settings);bind('brand',()=>window.scrollTo(0,0));
-  $('footer').innerHTML='<span>'+school()+'</span><span>'+T('Asia/Ulaanbaatar · UTC+8','Ази/Улаанбаатар · UTC+8')+'</span>';
+  $('footer').innerHTML=privateView&&profile===NBIS?'':'<span>'+school()+'</span><span>'+esc(zoneName(profile))+'</span>';
 }
 let loading=false, lastFeed;
-async function refresh(){
+async function refreshPublic(){
   if(loading)return;
   loading=true;
   try{
@@ -43,11 +45,28 @@ async function refresh(){
     setFeedStatus(next);
     if (changed) {
       v = next.data;
-      if (document.querySelector('dialog').open) close();
+      if ($('dialog').open && $('modalContent').querySelector('.detail')) close();
       header();
       schedule();
     }
   } finally { loading=false; }
+}
+function showSchool(next,message){
+  const previous=profile;
+  profile=next?.profile??NBIS;
+  v=next?.schedule;
+  if(previous===NBIS || !next || !profile.classes.includes(klass))klass=profile.classes[0];
+  if(previous.weekdays.join()!==profile.weekdays.join() || previous.timeZone!==profile.timeZone)
+    selectedDay=todayIndex(profile);
+  header();
+  if(v){schedule();return}
+  $('main').innerHTML='<section class="panel schoolMessage" role="status"><h2>'+
+    (next?school():T('Private school','Хаалттай сургууль'))+'</h2><p>'+
+    (next?T('No student timetable has been published yet.','Сурагчийн хуваарь хараахан нийтлэгдээгүй байна.'):
+      esc(message||T('Checking school access…','Хандах эрхийг шалгаж байна…')))+'</p>'+
+    (next?btn('newTimetable',T('New personal draft','Шинэ хувийн ноорог'),'plus',true):'')+
+    '<a class="btn" href="?default">'+T('View public NBIS timetable','NBIS-ийн нээлттэй хуваарийг үзэх')+'</a></section>';
+  if(next)bind('newTimetable',()=>access.newDraft());
 }
 function duration(minutes){
   if(minutes===null)return '';
@@ -57,24 +76,28 @@ function duration(minutes){
 function statusBar(s){
   const now=s.type==='lesson'?lessonNames(s.current):stateLabel(s.type);
 
-  const date=new Intl.DateTimeFormat(prefs.lang==='mn'?'mn-MN':'en-GB',{timeZone:'Asia/Ulaanbaatar',day:'numeric',month:'short'}).format(new Date());
+  const date=new Intl.DateTimeFormat(prefs.lang==='mn'?'mn-MN':'en-GB',{timeZone:profile.timeZone,day:'numeric',month:'short'}).format(new Date());
   return '<div class="nowpart"><span class="eyeline">'+clockIcon+T('School time','Сургуулийн цаг')+'</span><strong class="clock">'+esc(s.time)+'</strong><small>'+dayLabel(s.day)+' · '+esc(date)+'</small></div>'+
-  '<div class="nowpart"><span class="eyeline"><i class="statuslight"></i>'+T('Right now','Одоо')+'</span><strong>'+esc(now)+'</strong><small>'+esc([s.remaining!==null?duration(s.remaining)+T(' remaining',' үлдсэн'):s.type==='weekend'?T('Weekend','Амралтын өдөр'):T('Ulaanbaatar time','Улаанбаатарын цагаар')].filter(Boolean).join(' · '))+'</small></div>'+
+  '<div class="nowpart"><span class="eyeline"><i class="statuslight"></i>'+T('Right now','Одоо')+'</span><strong>'+esc(now)+'</strong><small>'+esc([s.remaining!==null?duration(s.remaining)+T(' remaining',' үлдсэн'):profile!==NBIS?profile.timeZone:s.type==='weekend'?T('Weekend','Амралтын өдөр'):T('Ulaanbaatar time','Улаанбаатарын цагаар')].filter(Boolean).join(' · '))+'</small></div>'+
   '<div class="nowpart"><span class="eyeline">'+icon('right')+T('Next lesson','Дараагийн хичээл')+'</span><strong>'+esc(s.next?lessonNames(s.next):'—')+'</strong><small>'+esc(s.next?[dayLabel(s.nextDay),s.next.start,T('in ','')+duration(s.untilNext)+T('',' дараа')].join(' · '):T('No confirmed lesson','Баталгаажсан хичээл алга'))+'</small></div>';
 }
 function schedule(){
   $('main').onclick=null;
   const weekly=prefs.view==='weekly';
-  $('main').innerHTML='<div class="intro"><div><div class="schoolname">'+icon('cap')+school()+'</div><h1>'+T('Class '+esc(prefs.klass)+' timetable',esc(prefs.klass)+' ангийн хуваарь')+'</h1><div class="meta">'+icon('calendar')+esc(v.year)+' <i></i> '+esc(suffix())+' <i></i> '+T('Edition ','Хувилбар ')+esc(v.edition.slice(0,8))+'</div></div><div class="introactions">'+
-  btn('newTimetable',T('Create timetable','Хуваарь үүсгэх'),'plus',true)+label(T('Class','Анги'),'<select id="classSelect">'+options(CLASSES,prefs.klass,x=>T('Class ','Анги ')+x)+'</select>')+
+  $('main').innerHTML='<div class="intro"><div><div class="schoolname">'+icon('cap')+school()+'</div><h1>'+T('Class '+esc(klass)+' timetable',esc(klass)+' ангийн хуваарь')+'</h1><div class="meta">'+icon('calendar')+esc(v.year)+' <i></i> '+esc(suffix())+' <i></i> '+T('Edition ','Хувилбар ')+esc(v.edition.slice(0,8))+'</div></div><div class="introactions">'+
+  btn('newTimetable',privateView?T('New personal draft','Шинэ хувийн ноорог'):T('Create timetable','Хуваарь үүсгэх'),'plus',true)+label(T('Class','Анги'),'<select id="classSelect">'+options(profile.classes,klass,x=>T('Class ','Анги ')+x)+'</select>')+
   '<button class="btn print" id="print">'+printIcon+T('Print','Хэвлэх')+'</button></div></div><section class="now" id="now" aria-label="'+T('Current school status','Одоогийн төлөв')+'"></section>'+
   '<section class="sheet"><div class="sheethead"><h2>'+T(weekly?'Weekly schedule':'Daily schedule',weekly?'Долоо хоногийн хуваарь':'Өдрийн хуваарь')+'</h2><div class="tools"><div class="switch"><button id="weekly" aria-pressed="'+weekly+'">'+iconText('calendar',T('Week','Долоо хоног'))+'</button><button id="daily" aria-pressed="'+!weekly+'">'+iconText('layout',T('Day','Өдөр'))+'</button></div>'+btn('today',T('Today','Өнөөдөр'))+'</div></div><div id="dayTabs"></div><div class="scroll" id="grid"></div></section><div class="legend" id="legend"></div>';
-  $('classSelect').onchange=e=>{prefs.klass=control('classSelect').value;savePrefs();schedule()};
+  $('classSelect').onchange=()=>{
+    klass=control('classSelect').value;
+    if(profile===NBIS){prefs.klass=klass;savePrefs()}
+    schedule();
+  };
   for(const id of ['weekly','daily'])bind(id,()=>{prefs.view=id;savePrefs();schedule()});
-  bind('today',()=>{const s=schoolClock();if(s.day>4){toast(T('No school today. Showing Monday.','Өнөөдөр амралтын өдөр. Даваа гарагийг харуулав.'));selectedDay=0}else selectedDay=s.day;prefs.view='daily';savePrefs();schedule()});
-  bind('newTimetable',()=>location.assign('?new'));bind('print',()=>window.print());
-  if(!weekly){$('dayTabs').innerHTML='<div class="daytabs">'+DAYS.map((_,i)=>'<button data-day="'+i+'" aria-label="'+dayLabel(i)+'" aria-pressed="'+(i===selectedDay)+'"><span class="daylong">'+dayLabel(i)+'</span><span class="dayshort">'+dayLabel(i).slice(0,3)+'</span></button>').join('')+'</div>';$('dayTabs').onclick=e=>{const b=e.target instanceof Element && e.target.closest('[data-day]');if(b instanceof HTMLButtonElement){selectedDay=Number(b.dataset.day);schedule()}}}
-  const status=live(v,prefs.klass);
+  bind('today',()=>{selectedDay=todayIndex(profile,true);prefs.view='daily';savePrefs();schedule()});
+  bind('newTimetable',()=>privateView?access.newDraft():location.assign('?new'));bind('print',()=>window.print());
+  if(!weekly)dayTabs(profile,selectedDay,index=>{selectedDay=index;schedule()});
+  const status=live(v,klass,new Date(),profile);
   renderGrid();
   updateTime(status);
 }
@@ -101,29 +124,29 @@ function slotCell(slot,day,variant){
 let highlightedDay, highlightedPeriod;
 function updateTime(s){
   if(!v||!$('now'))return;
-  s ??= live(v,prefs.klass);
+  s ??= live(v,klass,new Date(),profile);
   $('now').innerHTML=statusBar(s);
   if(s.day===highlightedDay && s.current?.id===highlightedPeriod)return;
   highlightedDay=s.day;
   highlightedPeriod=s.current?.id;
   const grid=$('grid');
   for(const heading of grid.querySelectorAll('[data-heading-day]')){
-    const today=Number(heading.dataset.headingDay)===s.day;
+    const today=profile.weekdays[Number(heading.dataset.headingDay)]===s.day;
     heading.classList.toggle('currentday',today);
     heading.querySelector('.todaydot').hidden=!today;
   }
   for(const cell of grid.querySelectorAll('td[data-days]')){
     const active=cell.parentElement.dataset.period===highlightedPeriod &&
-      cell.dataset.days.split(',').includes(String(s.day));
+      cell.dataset.days.split(',').includes(String(profile.weekdays.indexOf(s.day)));
     cell.classList.toggle('activecell',active);
   }
 }
 function renderGrid(){
   highlightedDay=undefined;
   const daily=prefs.view==='daily';
-  const days=daily?[selectedDay]:[0,1,2,3,4], slots=days.map(d=>classDay(v,d,prefs.klass));
+  const days=daily?[selectedDay]:v.days.map((_,i)=>i), slots=days.map(d=>classDay(v,d,klass,profile));
   const ids=[...new Set(slots.flatMap(arr=>arr.map(p=>p.id)))].sort((a,b)=>slots.flat().find(p=>p.id===a).start.localeCompare(slots.flat().find(p=>p.id===b).start));
-  const headings='<th scope="col">'+T('Time','Цаг')+'</th>'+days.map(i=>'<th scope="col" data-heading-day="'+i+'">'+dayLabel(i)+' <i class="todaydot" hidden></i></th>').join('');
+  const headings='<th scope="col">'+T('Time','Цаг')+'</th>'+days.map(i=>'<th scope="col" data-heading-day="'+i+'">'+dayLabel(profile.weekdays[i])+' <i class="todaydot" hidden></i></th>').join('');
   const periods=ids.map(id=>({id, byDay:slots.map(arr=>arr.find(p=>p.id===id))}));
   const lastScheduled=periods.findLastIndex(({byDay})=>!byDay.every(p=>p?.type==='end'));
   const rows=periods.slice(0,lastScheduled+2).map(({id,byDay})=>{
@@ -140,10 +163,10 @@ function renderGrid(){
   $('legend').innerHTML=cats.map(c=>'<span>'+catDot(c)+esc(category(c))+'</span>').join('');
 }
 function details(day,id){
-  const slot=classDay(v,day,prefs.klass).find(p=>p.id===id);
+  const slot=classDay(v,day,klass,profile).find(p=>p.id===id);
   const evidence=slot.lessons.map(c=>'<article class="detail"><span class="key">'+catDot(c.category)+esc(category(c.category))+'</span><h3>'+esc(lessonName(c))+'</h3><dl>'+
     [[T('Subject','Хичээл'),curriculumSubject(c.category,subject(c.subject))],[T('Classes','Ангиуд'),c.classes.join(' + ')],[T('Verification','Нягтлалт'),T('Verified','Нягталсан')]].map(([k,val])=>'<dt>'+esc(k)+'</dt><dd>'+esc(val)+'</dd>').join('')+'</dl></article>').join('');
-  modal(dayLabel(day)+' · '+T('Period ','Цаг ')+id,'<p>'+esc(slot.start+'–'+slot.end)+' · '+esc(prefs.klass)+'</p>'+(slot.type==='lunch'&&slot.uncertain?'<p class="notice">'+T('Lunch takes priority. Review the conflicting source assignment.','Үдийн завсарлага давуу. Давхардсан бичлэгийг нягтална уу.')+'</p>':'')+evidence+(slot.uncertain?'<p class="notice">'+T('Some assignments still need verification.','Зарим хичээлийг нягтлах шаардлагатай.')+'</p>':''));
+  modal(dayLabel(profile.weekdays[day])+' · '+T('Period ','Цаг ')+id,'<p>'+esc(slot.start+'–'+slot.end)+' · '+esc(klass)+'</p>'+(slot.type==='lunch'&&slot.uncertain?'<p class="notice">'+T('Lunch takes priority. Review the conflicting source assignment.','Үдийн завсарлага давуу. Давхардсан бичлэгийг нягтална уу.')+'</p>':'')+evidence+(slot.uncertain?'<p class="notice">'+T('Some assignments still need verification.','Зарим хичээлийг нягтлах шаардлагатай.')+'</p>':''));
 }
 function settings(){
   const field=(key,title,values,labels)=>label(title,'<select id="pref-'+key+'">'+options(values,prefs[key],x=>labels[values.indexOf(x)])+'</select>');
@@ -151,11 +174,26 @@ function settings(){
     field('theme',T('Appearance','Өнгөний горим'),['system','light','dark'],[T('System','Систем'),T('Light','Цайвар'),T('Dark','Бараан')])+
     field('view',T('Timetable view','Хуваарийн харагдац'),['weekly','daily'],[T('Weekly','Долоо хоног'),T('Daily','Өдөр')])+'</div><h3>'+T('Lesson details','Хичээлийн мэдээлэл')+'</h3>'+
     [['category',T('Curriculum categories','Хөтөлбөрийн ангилал')]].map(([key,name])=>'<label class="check"><input type="checkbox" id="pref-'+key+'" '+(prefs[key]?'checked':'')+'> '+name+'</label>').join('')+'<div class="actions">'+btn('apply',T('Save settings','Хадгалах'),'check',true)+'</div>');
-  bind('apply',async()=>{for(const key of ['lang','theme','view'])prefs[key]=control('pref-'+key).value;for(const key of ['category'])prefs[key]=/** @type {HTMLInputElement} */($('pref-'+key)).checked;savePrefs();close();header();schedule()});
+  bind('apply',()=>{
+    for(const key of ['lang','theme','view'])prefs[key]=control('pref-'+key).value;
+    prefs.category=$('pref-category').checked;
+    savePrefs();close();access.redraw();
+    if(!privateView){header();if(v)schedule();else refreshPublic()}
+  });
 }
 $('close').onclick=close;
+$('dialog').onclose=()=>{
+  if(!$('dialog').open){$('modalTitle').textContent='';$('modalContent').replaceChildren()}
+};
+savePrefs();
+header();
+const access=schoolAccess(privateView && route.getAll('school').length!==1?'':route.get('school'),showSchool);
+function refresh(){
+  access.refresh();
+  if(!privateView)refreshPublic();
+}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();updateTime()}});
 window.addEventListener('online',refresh);
-savePrefs();header();refresh();
+refresh();
 setInterval(()=>{if(!document.hidden)refresh()},60000);
 setInterval(updateTime,30000);
