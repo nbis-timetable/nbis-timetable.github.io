@@ -23,6 +23,25 @@ async function transaction(stores,mode,run) {
 }
 export const read=(name,key)=>transaction([name],'readonly',(s,done)=>{const r=s(name).get(key);r.onsuccess=()=>done(r.result)});
 export const list=(name)=>transaction([name],'readonly',(s,done)=>{const r=s(name).getAll();r.onsuccess=()=>done(r.result)});
+// A version can contain a full week of photographs. Read one record at a
+// time and retain only the fields used by the library, even for old backups.
+export function libraryItems(store){
+  return transaction([store],'readonly',(s,done)=>{
+    const items=[],req=s(store).openCursor();
+    req.onsuccess=()=>{
+      const cursor=req.result;
+      if(!cursor){done(items);return}
+      const isDraft=store==='drafts';
+      const v=isDraft?cursor.value.version:cursor.value;
+      const {schema,id,name,year,term,modified}=v;
+      const profile=schema===3?{name:v.profile.name,nameMn:v.profile.nameMn}:undefined;
+      const summary={schema,id,name,year,term,modified,profile,teacherCount:v.teachers.length,
+        scanned:v.days.filter(d=>d.scanned).length,days:v.days.length};
+      items.push(isDraft?{key:cursor.key,version:summary}:summary);
+      cursor.continue();
+    };
+  });
+}
 export function photoURL(value) {
   if (/^school-photo-[0-4]$/.test(value)) return './photos/'+value.slice(-1)+'.jpg';
   if (typeof value==='string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) return value;
@@ -61,15 +80,20 @@ export async function commit(v, {base=null,draft=null,activate=true}={}) {
 }
 export async function switchVersion(id){
   await transaction(['versions','meta'],'readwrite',(s,done,abort)=>{
-    const req=s('versions').get(id);
+    const req=s('versions').getKey(id);
     req.onsuccess=()=>{if(!req.result){abort(Error('Version no longer exists.'));return}s('meta').put(id,'active')};
   });
 }
 export async function removeVersion(id) {
   await transaction(['versions','meta','drafts'],'readwrite',s=>{
     s('versions').delete(id);
-    const drafts=s('drafts').getAll();
-    drafts.onsuccess=()=>drafts.result.filter(d=>d.version.id===id).forEach(d=>s('drafts').delete(d.key));
+    const drafts=s('drafts').openCursor();
+    drafts.onsuccess=()=>{
+      const cursor=drafts.result;
+      if(!cursor)return;
+      if(cursor.value.version.id===id)cursor.delete();
+      cursor.continue();
+    };
     const req=s('meta').get('active');
     req.onsuccess=()=>{if(req.result===id){const keys=s('versions').getAllKeys();keys.onsuccess=()=>s('meta').put(keys.result[0]||null,'active')}};
   });
@@ -88,4 +112,27 @@ export async function exportVersion(v) {
   version.teacherSource=await embed(v.teacherSource);
   for(const key of Object.keys(version.photos))version.photos[key]=await embed(version.photos[key]);
   return JSON.stringify({format:'classframe-backup',version});
+}
+
+// Compound keys in the existing meta store keep student files separate from
+// editable versions and the active timetable. List just the small summaries.
+const studentInfo=id=>['student-info',id];
+const studentData=id=>['student-file',id];
+export const listStudents=()=>transaction(['meta'],'readonly',(s,done)=>{
+  const req=s('meta').getAll(IDBKeyRange.bound(studentInfo(''),studentInfo('\uffff')));
+  req.onsuccess=()=>done(req.result.sort((a,b)=>b.saved-a.saved));
+});
+export const readStudent=id=>read('meta',studentData(id));
+export function saveStudent({id,data,profile,schedule}){
+  const {name,nameMn}=profile,{year,term,edition}=schedule;
+  return transaction(['meta'],'readwrite',s=>{
+    s('meta').put({id,name,nameMn,year,term,edition,saved:Date.now()},studentInfo(id));
+    s('meta').put(data,studentData(id));
+  });
+}
+export function forgetStudent(id){
+  return transaction(['meta'],'readwrite',s=>{
+    s('meta').delete(studentInfo(id));
+    s('meta').delete(studentData(id));
+  });
 }

@@ -71,12 +71,13 @@ async function worker() {
 
 test('cold offline navigation can load the viewer, library, editor and practice week', async () => {
   const {request} = await worker();
-  for (const path of ['', '?library', '?new', '?new&custom', '?mine', '?default', '?school=alpha', 'index.html?library']) {
+  for (const path of ['', '?library', '?new', '?new&custom', '?mine', '?default', '?schools', '?student', '?student#example', '?new&custom#example', '?school=alpha', 'index.html?library']) {
     const html = await (await request(path, 'navigate')).text();
     assert.match(html, /src="\.\/entry\.js"/);
   }
   assert.match(await (await request('practice.html', 'navigate')).text(), /practice\.js/);
   assert.equal((await (await request('examples/Classframe-demo.json')).json()).format, 'classframe-backup');
+  assert.equal((await (await request('examples/Example-Academy.json')).json()).format,'classframe-student-v1');
   const assets = (await readdir(docs)).filter(path => /\.(css|js)$/.test(path) && path !== 'sw.js');
   for (const path of [...assets, 'assets/brand.svg', 'assets/inter.woff2']) {
     const file = await request(path);

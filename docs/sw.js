@@ -3,17 +3,17 @@
 const root = new URL('./', self.location.href);
 const key = path => new URL(path, root).href;
 const prefix = 'classframe:' + root.pathname + ':assets:';
-const version = '3';
+const version = '4';
 const appCache = prefix + version;
 const ocrCache = prefix + 'ocr-1';
 const core = [
   'index.html', 'entry.js', 'school.css', 'school.js', 'offline.js', 'school-feed.js',
-  'profile.js', 'profile-form.js', 'school-access.js',
+  'student-file.js', 'student-library.js', 'profile.js', 'profile-form.js', 'school-access.js',
   'ui.js', 'clock.js', 'icons.js', 'public-model.js', 'public-schema.js', 'public-export.js',
   'model.js', 'manage.js', 'generator.js', 'storage.js', 'term-corrections.js', 'timetable.js',
   'scanner.js', 'scanner-geometry.js', 'scanner-image.js', 'scanner-ui.js', 'scanner-worker.js', 'scanner.css',
   'assets/brand.svg', 'assets/inter.woff2',
-  'practice.html', 'practice.js', 'practice.css', 'examples/Classframe-demo.json'
+  'practice.html', 'practice.js', 'practice.css', 'examples/Classframe-demo.json', 'examples/Example-Academy.json'
 ].map(key);
 const models = [
   'ocr/tesseract.esm.min.js', 'ocr/worker.min.js', 'ocr/tesseract-core-lstm.wasm.js',
@@ -95,6 +95,7 @@ self.addEventListener('fetch', event => {
   // The query selects a view in entry.js. All editor routes use the same shell.
   if (r.mode === 'navigate') {
     url.search = '';
+    url.hash = ''; // Local school keys also share the offline app shell.
     if (url.href === root.href) url.pathname += 'index.html';
   }
   const model = models.includes(url.href);

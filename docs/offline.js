@@ -30,7 +30,7 @@ function render() {
   }
   const status = byId('offlineState');
   const route = new URLSearchParams(location.search);
-  const isViewer = !['new','library','mine'].some(k => route.has(k));
+  const isViewer = !['new','library','mine','schools','student'].some(k => route.has(k));
   if (route.has('school')) {
     status.textContent = t('Private school · Sign-in and an internet connection required.',
       'Хаалттай сургууль · Нэвтрэх болон интернэт холболт шаардлагатай.');
@@ -41,7 +41,9 @@ function render() {
   } else if (registrationFailed || (isViewer && feed && !feed.saved)) {
     status.textContent = t('Offline storage unavailable in this browser.', 'Энэ хөтөчид офлайн хадгалах боломжгүй.');
   } else if (worker && !isViewer) {
-    status.textContent = t('Personal library ready offline', 'Хуваарийн санг интернэтгүй ашиглахад бэлэн');
+    status.textContent = (route.has('schools') || route.has('student'))
+      ? t('School files ready offline', 'Сургуулийн файлуудыг интернэтгүй нээхэд бэлэн')
+      : t('Personal library ready offline', 'Хуваарийн санг интернэтгүй ашиглахад бэлэн');
   } else if (worker && feed === null) {
     status.textContent = t('No saved school timetable yet.', 'Сургуулийн хуваарь хадгалагдаагүй байна.');
   } else if (!worker || (isViewer && !feed)) {

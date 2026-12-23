@@ -36,15 +36,20 @@ node checks/schools-browser.mjs
 
 The browser checks accept `CHROME_PATH` if you have Chromium, for example `CHROME_PATH=/usr/bin/chromium node checks/ocr-browser.mjs`. The OCR check saves the scanner, takes the browser offline and reads the practice roster and Monday sheet using the suggested crop. It asserts the roster fields, time ranges, lessons, empty cells and review status. It also tests rotated source crops, saved days on cancellation, same-language worker reuse and a fresh worker after a language change. In a separate check, a repeated identical sheet must require no new recognition jobs. A fresh browser profile checks language selection, worker cleanup after a missing model, a successful retry and manual period corrections.
 
-The 19-sheet benchmark reports mismatches for the roster, all five practice days and 13 generated sheets with varied type, subscripts, contrast, vertical headings in both directions, shadows, noise, JPEG downsampling and custom class labels. It measures the largest suggested corner error in source pixels, then uses the known crop to isolate recognition. As in the editor, prior period definitions are available. It scores the suggested fields before supplying the correct IDs and times to continue. Compare the following on the same machine, browser and fonts over several runs.
+The 25-sheet benchmark reports mismatches for the roster, all five practice days and 19 generated sheets with varied type, subscripts, contrast, vertical headings in both directions, shadows, noise, JPEG downsampling and custom class labels. It measures the largest suggested corner error in source pixels, then uses the known crop to isolate recognition. As in the editor, prior period definitions are available. It scores the suggested fields before supplying the correct IDs and times to continue. Compare the following on the same machine, browser and fonts over several runs.
 
-- `correct / filled` counts matching roster fields or lesson codes. Code comparisons ignore spaces and case. The two custom fixtures include multi-word class names.
+- `correct / filled` counts matching roster fields or lesson codes. Code comparisons ignore spaces and case. The six custom fixtures include multi-word class names, hyphenated codes and Mongolian labels.
+- `assigned` counts custom readings that resolve to the expected class using the tested checkout’s parser. `wrongClass` counts nonempty assignments that differ from the expected class. Inspect both to catch incorrect matches even if a reading looks right.
 - `empty / blanks` counts expected blanks with no returned text. `falseBlanks` counts printed lessons incorrectly accepted as verified blanks.
 - `times` counts columns with the correct period ID and both times. `calls` counts recognition jobs including retries. `reused` counts exact matches with identical OCR settings in the same worker’s bounded in-memory cache. The benchmark starts a new worker per sheet. `ms` measures elapsed time per sheet including calibration, worker startup and automated UI interactions.
 
 The final JSON summary gives matching and total counts as pairs. To compare revisions, run the same script by absolute path from each checkout’s root so it serves that revision’s `docs/`. Use the reported differences to inspect regressions. The benchmark permits recognition mismatches so difficult inputs remain measurable. Its synthetic scores do not estimate accuracy on real phone photos.
 
 When updating Tesseract.js, run the OCR and offline browser checks. The image helper sends grayscale PGM data directly to the bundled reader. The startup script in `docs/scanner-worker.js` uses the worker’s initialization messages to close it on failure, before the library exposes a termination handle. Check both behaviors against the new runtime.
+
+## Check school files
+
+Run `node --test test/profiles.test.mjs test/offline.test.mjs` and `node checks/offline-browser.mjs`. The browser check stops the server and tries the [Example Academy school file](docs/examples/Example-Academy.json), class switching, a blank draft from its format, import, duplicate detection, removal and invalid links. It also checks that a private school link takes precedence over local options. Keep local file identifiers in the URL fragment and student data out of the shared feed cache.
 
 ## Check private schools
 

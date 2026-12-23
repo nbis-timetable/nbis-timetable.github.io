@@ -7,12 +7,12 @@ import {docs,openDatabase,RequestError,login,logout,schoolRequest,sessionLifetim
 // same-origin API. The shell contains no account or school-specific data.
 const assets=new Set([
   'index.html','school.css','school.js','entry.js','clock.js','ui.js','icons.js',
-  'profile.js','profile-form.js','school-access.js','school-feed.js','sw.js','offline.js',
+  'student-file.js','student-library.js','profile.js','profile-form.js','school-access.js','school-feed.js','sw.js','offline.js',
   'public-model.js','public-schema.js','public-export.js','timetable.js','timetable.json',
   'generator.js','model.js','manage.js','storage.js','term-corrections.js',
   'scanner.js','scanner-ui.js','scanner-image.js','scanner-worker.js','scanner-geometry.js','scanner.css',
   'assets/brand.svg','assets/inter.woff2','assets/Inter-LICENSE.txt',
-  'practice.html','practice.css','practice.js','examples/Classframe-demo.json',
+  'practice.html','practice.css','practice.js','examples/Classframe-demo.json','examples/Example-Academy.json',
   'ocr/tesseract.esm.min.js','ocr/worker.min.js','ocr/tesseract-core-lstm.wasm.js',
   'ocr/eng.traineddata.gz','ocr/mon.traineddata.gz','ocr/Core-LICENSE.txt','ocr/English-model-LICENSE.txt',
   'ocr/Mongolian-model-NOTICE.txt','ocr/Tesseract-LICENSE.txt','ocr/tesseract.min.js.LICENSE.txt','ocr/worker.min.js.LICENSE.txt'

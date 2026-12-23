@@ -9,6 +9,11 @@ import {schoolAccess} from './school-access.js';
 
 const route=new URLSearchParams(location.search);
 const privateView=route.has('school');
+const directory=!privateView && route.has('schools');
+const student=!privateView && !directory && route.has('student');
+const local=directory||student?await import('./student-library.js'):null;
+const fileId=location.hash.slice(1);
+const schoolsLink=()=>'<a class="btn schoolsLink" href="?schools">'+iconText('cap',T('Schools','Сургуулиуд'))+'</a>';
 let v,profile=NBIS,klass=prefs.klass,selectedDay=todayIndex(profile);
 const school=()=>esc(schoolTitle(profile));
 const category=value=>categoryLabel(value,profile);
@@ -23,10 +28,10 @@ const lessonName=c=>['CT','ASC','Mentoring'].includes(c.category)?category(c.cat
 function lessonNames(slot){return [...new Set(slot.lessons.map(lessonName))].join(' / ')}
 function header(){
   $('bar').innerHTML='<div class="shell nav"><a id="brand" href="#schedule"><img src="./assets/brand.svg" alt="">Classframe</a><nav aria-label="'+T('Main navigation','Үндсэн цэс')+'">'+
-    '<span class="navlink on">'+iconText('calendar',T('Timetable','Хуваарь'))+'</span><button id="libraryNav" class="navlink">'+iconText('book',T('My timetables','Миний хуваарь'))+'</button></nav>'+
+    '<span class="navlink on">'+(directory?iconText('cap',T('Schools','Сургуулиуд')):iconText('calendar',T('Timetable','Хуваарь')))+'</span><button id="libraryNav" class="navlink">'+iconText('book',T('My timetables','Миний хуваарь'))+'</button></nav>'+
     '<button class="btn settings" id="settings" aria-label="'+T('Settings','Тохиргоо')+'">'+settingIcon+'<span>'+T('Settings','Тохиргоо')+'</span></button></div>';
-  bind('libraryNav',()=>location.assign('?library'));bind('settings',settings);bind('brand',()=>window.scrollTo(0,0));
-  $('footer').innerHTML=privateView&&profile===NBIS?'':'<span>'+school()+'</span><span>'+esc(zoneName(profile))+'</span>';
+  bind('libraryNav',()=>location.assign('?library'));bind('settings',settings);bind('brand',e=>{e.preventDefault();window.scrollTo(0,0)});
+  $('footer').innerHTML=(directory || student&&!v || privateView&&profile===NBIS)?'':'<span>'+school()+'</span><span>'+esc(zoneName(profile))+'</span>';
 }
 let loading=false, lastFeed;
 async function refreshPublic(){
@@ -36,8 +41,8 @@ async function refreshPublic(){
     const next = await loadSchoolFeed(lastFeed);
     if (!next) {
       setFeedStatus(null);
-      $('main').textContent = T('No saved school timetable. Connect to the internet to load it.',
-        'Сургуулийн хуваарь хадгалагдаагүй байна. Интернэтэд холбогдоно уу.');
+      $('main').innerHTML = schoolsLink()+'<p>'+T('No saved school timetable. Connect to the internet to load it.',
+        'Сургуулийн хуваарь хадгалагдаагүй байна. Интернэтэд холбогдоно уу.')+'</p>';
       return;
     }
     const changed = !lastFeed || JSON.stringify(next.data) !== JSON.stringify(lastFeed.data);
@@ -84,18 +89,23 @@ function statusBar(s){
 function schedule(){
   $('main').onclick=null;
   const weekly=prefs.view==='weekly';
-  $('main').innerHTML='<div class="intro"><div><div class="schoolname">'+icon('cap')+school()+'</div><h1>'+T('Class '+esc(klass)+' timetable',esc(klass)+' ангийн хуваарь')+'</h1><div class="meta">'+icon('calendar')+esc(v.year)+' <i></i> '+esc(suffix())+' <i></i> '+T('Edition ','Хувилбар ')+esc(v.edition.slice(0,8))+'</div></div><div class="introactions">'+
-  btn('newTimetable',privateView?T('New personal draft','Шинэ хувийн ноорог'):T('Create timetable','Хуваарь үүсгэх'),'plus',true)+label(T('Class','Анги'),'<select id="classSelect">'+options(profile.classes,klass,x=>T('Class ','Анги ')+x)+'</select>')+
+  const origin=student?'<span class="pill">'+(fileId==='example'?T('Example','Жишээ'):
+    T('Local file ','Хадгалсан файл ')+esc(fileId.slice(0,8)))+'</span>':'';
+  $('main').innerHTML='<div class="intro"><div><div class="schoolname">'+(privateView?icon('cap'):schoolsLink())+'<span>'+school()+'</span>'+origin+'</div><h1>'+T('Class '+esc(klass)+' timetable',esc(klass)+' ангийн хуваарь')+'</h1><div class="meta">'+icon('calendar')+esc(v.year)+' <i></i> '+esc(suffix())+' <i></i> '+T('Edition ','Хувилбар ')+esc(v.edition.slice(0,8))+'</div></div><div class="introactions">'+
+  btn('newTimetable',privateView?T('New personal draft','Шинэ хувийн ноорог'):
+    student && profile!==NBIS?T('Use this format','Энэ загварыг ашиглах'):T('Create timetable','Хуваарь үүсгэх'),'plus',true)+label(T('Class','Анги'),'<select id="classSelect">'+options(profile.classes,klass,x=>T('Class ','Анги ')+x)+'</select>')+
   '<button class="btn print" id="print">'+printIcon+T('Print','Хэвлэх')+'</button></div></div><section class="now" id="now" aria-label="'+T('Current school status','Одоогийн төлөв')+'"></section>'+
   '<section class="sheet"><div class="sheethead"><h2>'+T(weekly?'Weekly schedule':'Daily schedule',weekly?'Долоо хоногийн хуваарь':'Өдрийн хуваарь')+'</h2><div class="tools"><div class="switch"><button id="weekly" aria-pressed="'+weekly+'">'+iconText('calendar',T('Week','Долоо хоног'))+'</button><button id="daily" aria-pressed="'+!weekly+'">'+iconText('layout',T('Day','Өдөр'))+'</button></div>'+btn('today',T('Today','Өнөөдөр'))+'</div></div><div id="dayTabs"></div><div class="scroll" id="grid"></div></section><div class="legend" id="legend"></div>';
   $('classSelect').onchange=()=>{
     klass=control('classSelect').value;
-    if(profile===NBIS){prefs.klass=klass;savePrefs()}
+    if(student)local.rememberClass(fileId,klass);
+    else if(profile===NBIS){prefs.klass=klass;savePrefs()}
     schedule();
   };
   for(const id of ['weekly','daily'])bind(id,()=>{prefs.view=id;savePrefs();schedule()});
   bind('today',()=>{selectedDay=todayIndex(profile,true);prefs.view='daily';savePrefs();schedule()});
-  bind('newTimetable',()=>privateView?access.newDraft():location.assign('?new'));bind('print',()=>window.print());
+  bind('newTimetable',()=>privateView?access.newDraft():
+    location.assign(student && profile!==NBIS?'?new&custom#'+fileId:'?new'));bind('print',()=>window.print());
   if(!weekly)dayTabs(profile,selectedDay,index=>{selectedDay=index;schedule()});
   const status=live(v,klass,new Date(),profile);
   renderGrid();
@@ -177,7 +187,8 @@ function settings(){
   bind('apply',()=>{
     for(const key of ['lang','theme','view'])prefs[key]=control('pref-'+key).value;
     prefs.category=$('pref-category').checked;
-    savePrefs();close();access.redraw();
+    savePrefs();close();access?.redraw();
+    if(directory || student&&!v){header();return showLocal()}
     if(!privateView){header();if(v)schedule();else refreshPublic()}
   });
 }
@@ -187,13 +198,35 @@ $('dialog').onclose=()=>{
 };
 savePrefs();
 header();
-const access=schoolAccess(privateView && route.getAll('school').length!==1?'':route.get('school'),showSchool);
+const access=local?null:schoolAccess(privateView && route.getAll('school').length!==1?'':route.get('school'),showSchool);
+async function showLocal(){
+  if(directory)return local.showSchools();
+  try{
+    const copy=await local.openStudent(fileId);
+    profile=copy.profile;
+    v=copy.schedule;
+    klass=local.selectedClass(fileId,profile);
+    selectedDay=todayIndex(profile);
+    header();
+    schedule();
+  }catch(error){
+    v=null;
+    header();
+    $('main').innerHTML='<section class="panel schoolMessage" role="alert"><p>'+esc(error.message)+'</p>'+schoolsLink()+'</section>';
+  }
+}
 function refresh(){
   access.refresh();
   if(!privateView)refreshPublic();
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();updateTime()}});
-window.addEventListener('online',refresh);
-refresh();
-setInterval(()=>{if(!document.hidden)refresh()},60000);
-setInterval(updateTime,30000);
+if(local){
+  await showLocal();
+  window.addEventListener('pageshow',e=>{if(e.persisted)showLocal()});
+  if(student)window.addEventListener('hashchange',()=>location.reload());
+}else{
+  window.addEventListener('online',refresh);
+  refresh();
+  setInterval(()=>{if(!document.hidden)refresh()},60000);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!local)refresh();updateTime()}});
+if(!directory)setInterval(updateTime,30000);

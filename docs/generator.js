@@ -6,7 +6,7 @@ import {schoolTitle,zoneName,todayIndex,dayTabs,$,control,esc,prefs,savePrefs,T,
 import {showLibrary,leaveEditor} from './manage.js';
 import {NBIS,profileFor} from './profile.js';
 
-let v, page='schedule',profile=NBIS,klass=prefs.klass,selectedDay=todayIndex(profile);
+let v,selectedVersion, page='schedule',profile=NBIS,klass=prefs.klass,selectedDay=todayIndex(profile);
 const school=()=>esc(schoolTitle(profile));
 const category=value=>categoryLabel(value,profile);
 const suffix=()=>T('Term '+v.term,v.term+'-р улирал');
@@ -28,15 +28,20 @@ function header(){
 }
 async function navigate(where, create=false){
   if(!(await leaveEditor()))return;
-  const previous=v?.id;
-  v=await read('versions',await read('meta','active')||'');
+  v=where==='library'?null:await read('versions',await read('meta','active')||'');
+  page=v?'schedule':'library';
+  if(!v){
+    header();
+    await showLibrary(()=>navigate('schedule'),()=>navigate('library'),create);
+    return;
+  }
   profile=profileFor(v);
-  if(v?.id!==previous || !profile.classes.includes(klass) || selectedDay>=profile.weekdays.length){
+  if(v.id!==selectedVersion || !profile.classes.includes(klass) || selectedDay>=profile.weekdays.length){
     klass=profile===NBIS?prefs.klass:profile.classes[0];
     selectedDay=todayIndex(profile);
   }
-  page=where;header();
-  if(where==='library'||!v){page='library';header();await showLibrary(()=>navigate('schedule'),()=>navigate('library'),create);return}
+  selectedVersion=v.id;
+  header();
   history.replaceState(null,'','?mine');
   schedule();
 }

@@ -9,19 +9,38 @@ try {
 }
 // An explicit school link always goes through the access check, even if the
 // query also contains a personal-library flag.
-if (route.has('school')) {
+if (route.has('school') || route.has('schools') || route.has('student')) {
   await import('./school.js');
 } else if (route.has('new')) {
+  await createForm();
+} else if (route.has('library') || route.has('mine')) {
+  await import('./generator.js');
+} else {
+  await import('./school.js');
+}
+
+async function createForm(){
   const {T, $, label, btn, savePrefs, run} = await import('./ui.js');
   const {profileFields, readProfile} = await import('./profile-form.js');
+  const {NBIS}=await import('./profile.js');
+  // Keep the familiar grid as a starting point without giving a new school
+  // NBIS's translated name or its class-specific lunch assignment.
+  const source=route.has('custom') && location.hash.slice(1);
+  let template={...NBIS,name:'',nameMn:'',lunch:{}};
+  if(source){
+    const {openStudent}=await import('./student-library.js');
+    try{template=(await openStudent(source)).profile}
+    catch{location.replace('?schools');return}
+  }
   savePrefs();
   $('main').innerHTML = '<form class="panel"><h1>' + T('New timetable', 'Шинэ хуваарь') + '</h1>' +
     '<p>'+T('This personal draft stays in this browser. Publishing a student timetable is a separate step.',
       'Энэ хувийн ноорог зөвхөн энэ хөтөчид хадгалагдана. Сурагчийн хуваарийг тусад нь нийтэлнэ.')+'</p>'+
     label(T('Version name', 'Хувилбарын нэр'), '<input name="name" required>') +
     '<label class="check"><input type="checkbox" id="customFormat"> '+
-    T('Customize the NBIS format for another school','NBIS загварыг өөр сургуульд тохируулах')+'</label>'+
-    '<fieldset id="formatFields" class="format" hidden disabled>'+profileFields()+'</fieldset>'+
+    (source?T('Use this school format','Энэ сургуулийн загварыг ашиглах'):
+      T('Customize the NBIS format for another school','NBIS загварыг өөр сургуульд тохируулах'))+'</label>'+
+    '<fieldset id="formatFields" class="format" hidden disabled>'+profileFields(template)+'</fieldset>'+
     '<div class="actions"><button class="btn primary" type="submit">' +
     T('Save draft and open library', 'Нооргийг хадгалж санг нээх') + '</button>' +
     btn('cancel', T('Cancel', 'Цуцлах')) + '</div></form>';
@@ -55,8 +74,4 @@ if (route.has('school')) {
       submit.disabled = false;
     }
   });
-} else if (route.has('library') || route.has('mine')) {
-  await import('./generator.js');
-} else {
-  await import('./school.js');
 }

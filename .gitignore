@@ -21,6 +21,8 @@
 !/docs/profile.js
 !/docs/profile-form.js
 !/docs/school-access.js
+!/docs/student-file.js
+!/docs/student-library.js
 !/docs/public-schema.js
 !/docs/timetable.json
 !/docs/assets/
@@ -64,6 +66,7 @@
 !/test/profiles.test.mjs
 !/docs/examples/
 !/docs/examples/Classframe-demo.json
+!/docs/examples/Example-Academy.json
 !/LICENSE
 !/docs/practice.html
 !/docs/practice.js

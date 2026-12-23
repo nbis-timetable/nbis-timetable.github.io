@@ -29,20 +29,36 @@ export function timetableCode(raw) {
 }
 // Build once for a scanned sheet, since a custom grid can contain 9,000 cells.
 // Normalize OCR spacing only when the result is unambiguous in this school.
-function classLookup(profile){
-  const exact=new Map(),normalized=new Map();
+// Match visually identical Cyrillic/Latin capitals only inside a configured
+// class label. Never apply these substitutions to names or free-form notes.
+const lookalikes={А:'A',В:'B',С:'C',Е:'E',Н:'H',К:'K',М:'M',О:'O',Р:'P',Т:'T',Х:'X'};
+const compactLabel=value=>value.replace(/\s/gu,'').replace(/[‐‑‒–—−]/gu,'-')
+  .replace(/[АВСЕНКМОРТХ]/gu,c=>lookalikes[c]);
+export function classLookup(profile){
+  const exact=new Map(),normalized=new Map(),compact=new Map(),lengths=new Set();
   const key=value=>value.normalize('NFKC').toUpperCase().replace(/[\u200b\ufeff]/gu,'').replace(/\s+/gu,' ').trim();
   for(const name of profile.classes){
     const label=key(name);
     exact.set(name.normalize().toUpperCase(),name);
     normalized.set(label,normalized.has(label)?null:name);
+    const short=compactLabel(label);
+    compact.set(short,compact.has(short)?null:name);
+    lengths.add(short.length);
   }
-  return part=>exact.get(part.trim().normalize().toUpperCase())??normalized.get(key(part));
+  return {
+    match(part){
+      const label=key(part);
+      return exact.get(part.trim().normalize().toUpperCase()) ??
+        (normalized.has(label)?normalized.get(label):compact.get(compactLabel(label)));
+    },
+    fits:part=>lengths.has(compactLabel(key(part)).length)
+  };
 }
 export function parseRaw(raw,profile=NBIS,lookup) {
   if(!String(raw??'').trim())return {classes:[],room:'',ct:false};
   if(profile!==NBIS){
-    const matches=String(raw).split(/[,，+&/]/u).map(lookup??classLookup(profile));
+    const matches=String(raw).split(/[,，+&/]/u).map((lookup??classLookup(profile)).match);
+    if(matches.includes(null))return {classes:[],room:'',ct:false};
     if(matches.every(Boolean) && new Set(matches).size===matches.length)
       return {classes:matches,room:'',ct:false};
   }

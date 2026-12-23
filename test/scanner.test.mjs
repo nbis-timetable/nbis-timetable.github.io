@@ -294,3 +294,61 @@ test('tiny ambiguous codes need independent evidence and leave the source pixels
     assert.deepEqual(cell.im.bytes,original);
   }
 });
+
+test('a damaged time separator needs all eight digits and the same prior times',()=>{
+  const prior={start:'10:20',end:'11:00'};
+  for(const raw of ['10-20 - 11:00','10:20 – 11-00','10-20-11-00']){
+    assert.deepEqual(parseTimes(raw,prior),['10:20','11:00']);
+    assert.deepEqual(parseTimes(raw),['','']);
+  }
+  for(const raw of ['10-20 - 11:01','1-020 - 11:00','10-2011-00','10-20 - 1:00'])
+    assert.deepEqual(parseTimes(raw,prior),['','']);
+});
+
+test('single-pixel line remnants skip OCR but never count as certain blanks',()=>{
+  for(const vertical of [true,false]){
+    const cell=prepare(image(120,40,(x,y)=>(vertical?x===44:y===22)?30:245));
+    assert.equal(cell.blank,true);
+    assert.equal(cell.weak,true);
+    assert.equal(cell.im,undefined);
+  }
+});
+
+test('a marginal tiny room requires a matching second reading',async()=>{
+  const cell=prepare(image(85,32,(x,y)=>
+    x>=14 && x<39 && y>=8 && y<21 || x>=49 && x<66 && y>=15 && y<24 ? 18:245));
+  assert.equal(cell.small,true);
+  const raw='10A ...';
+  for(const [second,confidence,expected] of [['302',58,'10A302'],['102',90,raw],['302',41,raw]]){
+    const reads=[{raw,confidence:62},{raw:'302',confidence:48},{raw:second,confidence}];
+    const result=await readEntry({cell,t:0,b:1},async()=>reads.shift()??{raw:'',confidence:0});
+    assert.equal(result.raw,expected);
+    assert.equal(result.wholeCellText,raw);
+    assert.equal(reads.length,0);
+  }
+});
+
+test('unrestricted custom retries need strong evidence from the current school',async()=>{
+  const profile={classes:['7C','12B','Бүлэг А','Year 2','Math']};
+  const cell=prepare(image(70,28,(x,y)=>x>18&&x<51&&y>7&&y<21?35:245));
+  async function read(raw,retries=[],input=cell){
+    const passes=[{raw,confidence:89},...retries.map(([raw,confidence])=>({raw,confidence}))];
+    const result=await readEntry({cell:input,t:0,b:1},async(_cell,_mode,whitelist)=>{
+      assert.equal(whitelist,undefined);
+      assert.ok(passes.length,'unexpected retry');
+      return passes.shift();
+    },profile);
+    assert.equal(passes.length,0);
+    assert.equal(result.wholeCellText,raw);
+    return result;
+  }
+  assert.equal((await read('7С')).raw,'7C'); // Cyrillic С
+  assert.equal((await read('БүлэгA')).raw,'Бүлэг А');
+  assert.equal((await read('128',[['12B',89]])).method,'class');
+  assert.equal((await read('Bynar A',[['БүлэгА',45],['Бүлэг А',85]])).raw,'Бүлэг А');
+  assert.equal((await read('128',[['12B',30],['12A',96]])).raw,'128');
+  assert.equal((await read('12B')).raw,'12B');
+  assert.equal((await read('7C/12B')).raw,'7C/12B');
+  assert.equal((await read('128',[],{...cell,multiline:true})).raw,'128');
+  assert.equal((await read('Meeting')).raw,'Meeting');
+});

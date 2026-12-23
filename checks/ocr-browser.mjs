@@ -51,7 +51,7 @@ function sheet({samples,periods,variant,scale}) {
     samples.forEach((row,i) => {
       const y = 273+i*66;
       ctx.font = ['bold 30px sans-serif','30px serif','bold 28px sans-serif'][i%3];
-      if (i === 2 && row[col] && variant!=='custom') {
+      if (i === 2 && row[col] && !variant.startsWith('custom')) {
         ctx.fillText(row[col].slice(0,-3),x-17,y);
         ctx.font = '17px sans-serif';
         ctx.fillText(row[col].slice(-3),x+30,y+10);
@@ -176,7 +176,21 @@ async function scan(page, name, photo, expected, corners, profile) {
       }
     }));
   }
-  const report = {name,correct,filled,empty,blanks,falseBlanks,times,cornerError:Math.round(error),
+  // Reading the letters and assigning the intended class are distinct. Score
+  // assignment with the model actually served by the checkout under test.
+  let assigned=0,wrongClass=0;
+  if(profile){
+    const matches=await page.evaluate(async ({profile,cells})=>{
+      const {parseRaw}=await import('./model.js');
+      return cells.map(c=>parseRaw(c.raw,profile).classes);
+    },{profile,cells:result.cells});
+    result.cells.forEach((c,i)=>{
+      const label=expected[c.row-1][columns.findIndex(p=>p.id===c.period)];
+      if(matches[i].length===1 && matches[i][0]===label)assigned++;
+      else if(matches[i].length)wrongClass++;
+    });
+  }
+  const report = {name,customLabels:profile?filled:0,assigned,wrongClass,correct,filled,empty,blanks,falseBlanks,times,cornerError:Math.round(error),
     calls:result.recognitions,reused:result.reused,ms:elapsed};
   reports.push(report);
   console.log(JSON.stringify(report));
@@ -196,6 +210,7 @@ function printSummary() {
   console.log(JSON.stringify({summary:{
     sheets:reports.length,roster:[roster.correct,roster.filled],
     codes:[lessons('correct'),lessons('filled')],empty:[total('empty'),total('blanks')],
+    assigned:[total('assigned'),total('customLabels')],wrongClass:total('wrongClass'),
     falseBlanks:total('falseBlanks'),headers:[total('times'),days.length*periods.length],
     maxCornerError:Math.max(...reports.map(row=>row.cornerError)),
     calls:reports.every(row=>Number.isInteger(row.calls))?total('calls'):undefined,
@@ -408,14 +423,22 @@ try {
   if (benchmark) {
     const profile={name:'Saturday School',nameMn:'',timeZone:'Asia/Tokyo',weekdays:[5],
       classes:['Blue','Gold','Year 2','Year 3'],lunch:{},periods:periods.map((p,i)=>({...p,id:'P'+(i+1)}))};
-    const labels=samples.map((row,i)=>row.map((value,j)=>value?profile.classes[(i+j)%4]:''));
+    const schools={
+      custom:profile,
+      'custom codes':{...profile,classes:['7C','8D','10-A','12B']},
+      'custom bilingual':{...profile,classes:['Бүлэг А','Бүлэг Б','Year 4','Year 7']}
+    };
+    const rooms=samples.map((row,i)=>i===2?['7B418','','8A216','12B305']:row);
     const variants=[
       ['clean'],['faded'],['shaded'],['reverse'],['inverted'],['small',.55],['tiny',.38],
-      ['compressed',.43],['compact',.5],['shaded',.7],['reverse',.8],['custom'],['custom',.65]
+      ['compressed',.43],['compact',.5],['shaded',.7],['reverse',.8],['custom'],['custom',.65],
+      ['rooms',.48],['rooms',.6],['custom codes'],['custom codes',.48],
+      ['custom bilingual'],['custom bilingual',.55]
     ];
     for(const [variant,scale=1] of variants){
-      const custom=variant==='custom'?profile:undefined;
-      const expected=custom?labels:samples;
+      const custom=schools[variant];
+      const expected=custom?samples.map((row,i)=>row.map((v,j)=>v?custom.classes[(i+j)%4]:'')):
+        variant==='rooms'?rooms:samples;
       const photo=await page.evaluate(sheet,{samples:expected,periods:custom?.periods??periods,variant,scale});
       const corners=[[40,240],[840,240],[840,636],[40,636]].map(pair=>pair.map(n=>n*scale));
       await scan(page,variant+(scale<1?' '+scale:''),photo,expected,corners,custom);

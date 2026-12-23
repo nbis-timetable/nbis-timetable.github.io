@@ -91,8 +91,19 @@ main>form.panel{max-width:900px;margin-inline:auto}
 #studentPreview details p,#modalContent>p{margin-block:10px;font-size:14px}
 #studentPreview .check{flex-wrap:wrap}
 .schedule th small{white-space:normal;overflow-wrap:anywhere}
+.schedule .lunchrow th small,.schedule .type-lunch small{color:inherit}
 @media(max-width:900px){.intro,.introactions{flex-wrap:wrap}#schoolAccess .tools{gap:6px}}
 @media(max-width:700px){#schoolAccess{gap:8px;padding:10px 0}#schoolAccess .btn{padding-inline:9px}.memberList .version{gap:6px}.memberList .version h3{margin:0}}
 @media print{#schoolAccess{display:none}}
 .sourceCrop{margin:12px 0}
 .sourceCrop canvas{display:block;width:min(100%,360px);max-height:170px;object-fit:contain;object-position:left}
+
+.schoolList a,.schoolsLink,.intro a.btn{color:var(--accent);background:var(--paper);border:1px solid var(--line);border-radius:8px;text-decoration:none;padding:8px 12px}
+.schoolList a:hover,.schoolsLink:hover,.intro a.btn:hover{background:var(--selected)}
+.schoolname{flex-wrap:wrap}
+.schoolname .schoolsLink{padding:5px 9px;min-height:34px}
+.schoolList .version>div,.schoolPreview{min-width:0;overflow-wrap:anywhere}
+.schoolList .tools{flex-shrink:0}
+.schoolPreview p{margin-top:6px}
+@media(max-width:700px){.schoolList .tools{width:100%}.schoolList .btn{min-height:42px;flex:1}.schoolname .schoolsLink{min-height:40px}}
+@media print{.schoolsLink{display:none}}

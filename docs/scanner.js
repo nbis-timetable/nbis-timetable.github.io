@@ -1,6 +1,6 @@
 import {makeCanvas,canvasData,project,rectify,rulePixel,localRulings,mergedGroups} from './scanner-geometry.js';
 import {normalized,scaleCrop,photoDimensions,adjustInk,splitLabel} from './scanner-image.js';
-import {timetableCode} from './model.js';
+import {timetableCode,classLookup,parseRaw} from './model.js';
 import {clockTime,weekdays as dayNames} from './timetable.js';
 import {el,frame,attachStyle,calibrate,reviewHeaders,aborted,scanText} from './scanner-ui.js';
 
@@ -102,11 +102,13 @@ export function parseTimes(text,prior){
   }
   // On a small printout the two dots may disappear. Accept only a full
   // digit-for-digit match to the prior definition for this column.
-  const compact=raw.replace(/[\s:.]/gu,'').match(/^(\d{4})[-–—−](\d{4})$/u);
+  // A colon can also be read as a dash. Require the range separator
+  // and all eight digits even when the internal punctuation is damaged.
+  const compact=raw.replace(/\s/gu,'').match(/^(\d{2})[:.−-]?(\d{2})[-–—−](\d{2})[:.−-]?(\d{2})$/u);
   if(compact && prior){
     const start=clockTime(prior.start),end=clockTime(prior.end);
-    if(start && end && start<end && compact[1]===start.replace(':','') &&
-      compact[2]===end.replace(':',''))return [start,end];
+    if(start && end && start<end && compact[1]+compact[2]===start.replace(':','') &&
+      compact[3]+compact[4]===end.replace(':',''))return [start,end];
   }
   return ['',''];
 }
@@ -286,26 +288,57 @@ function codeBands(cell) {
   }
   return {code:piece(bands.slice(0,start)),room:piece(room),tail:cut<0?null:piece(bands.slice(cut))};
 }
-export async function readEntry(sample,recognize,profile){
+async function confirmRoom(piece,room,recognize,small){
+  // On tiny print reinforce faint strokes. Otherwise try single-line layout.
+  const retry=small?await recognize(adjustInk(piece,true),'8','0123456789'):
+    await recognize(piece,'7','0123456789');
+  return retry.raw===room.raw && retry.confidence>=50;
+}
+async function customEntry(cell,whole,recognize,profile,lookup){
+  const result={...whole,wholeCellText:whole.raw};
+  const label=lookup.match(whole.raw);
+  if(label)return {...result,raw:label};
+  // Retry only a single unresolved label of a length used at this school.
+  // Keep the recognizer unrestricted so it can still read arbitrary words.
+  if(label===null || !cell.im || !lookup.fits(whole.raw) || activity(whole.raw) ||
+    /[,，+&/]/u.test(whole.raw) || parseRaw(whole.raw,profile,lookup).classes.length)return result;
+  for(const darken of [false,true]){
+    const retry=await recognize(adjustInk(cell,darken),'7');
+    const name=lookup.match(retry.raw);
+    if(name && retry.confidence>=70)
+      return {...result,raw:name,confidence:retry.confidence,method:'class'};
+  }
+  return result;
+}
+export async function readEntry(sample,recognize,profile,lookup){
   const {cell}=sample,multi=sample.b-sample.t>1;
   const whole=await recognize(cell,multi||cell.multiline?'6':'7');
-  if(profile)return {...whole,wholeCellText:whole.raw};
+  if(profile){
+    if(multi || cell.blank || cell.multiline)return {...whole,wholeCellText:whole.raw};
+    return customEntry(cell,whole,recognize,profile,lookup??classLookup(profile));
+  }
   const code=timetableCode(whole.raw);
   const result={...whole,raw:code||whole.raw,wholeCellText:whole.raw};
   if(multi || cell.blank || cell.multiline || activity(result.raw))return result;
-  if(cell.small && !code && whole.raw.length<=10){
+  if(cell.inkHeight<26 && !code && whole.raw.length<=10){
     // Distinguish a subscript from a full-height letter using the ink
     // position. Never guess a digit just because it resembles a letter.
     const pieces=splitLabel(cell,true);
     if(pieces){
       const first=whole.raw.match(/^((?:[6-9]|1[012])[ABАВ])[\s.,]+$/iu);
       const label=first?timetableCode(first[1]):'';
-      const prefix=label?whole:await recognize(pieces[0],'7','0123456789ABab/');
-      const base=label||timetableCode(prefix.raw);
-      if(/^(?:[6-9]|1[012])(?:A\/?B|[AB])$/.test(base) && (label||prefix.confidence>=60)){
+      let prefix=label?whole:await recognize(pieces[0],'7','0123456789ABab/');
+      const validPrefix=p=>p.confidence>=60 && /^(?:[6-9]|1[012])(?:A\/?B|[AB])$/.test(timetableCode(p.raw));
+      if(!label && !validPrefix(prefix))prefix=await recognize(adjustInk(pieces[0],false),'7','0123456789ABab/');
+      if(label || validPrefix(prefix)){
         const room=await recognize(pieces[1],'8','0123456789');
-        if(/^\d{2,4}$/.test(room.raw) && room.confidence>=55)
-          return {...result,raw:base+room.raw,confidence:Math.min(prefix.confidence,room.confidence),method:'subscript'};
+        if(/^\d{2,4}$/.test(room.raw) && room.confidence>=40){
+          // A marginal reading must survive a second preprocessing pass.
+          if(room.confidence>=55 || await confirmRoom(pieces[1],room,recognize,cell.small)){
+            const base=label||timetableCode(prefix.raw);
+            return {...result,raw:base+room.raw,confidence:Math.min(prefix.confidence,room.confidence),method:'subscript'};
+          }
+        }
       }
     }
   }
@@ -354,6 +387,7 @@ async function scanDay(calib,periods,options,recognize,notify){
   let lastYield=performance.now();
   const {image:im,grid}=calib,rulings=localRulings(im,grid);
   const groups=mergedGroups(im,grid,rulings),samples=[],results=[];
+  const lookup=options.profile && classLookup(options.profile);
   // Process a single crop at a time. Keep only readings and color samples
   // until the column reference colors are known.
   for(let i=0;i<groups.length;i++){
@@ -365,7 +399,7 @@ async function scanDay(calib,periods,options,recognize,notify){
     const group=groups[i],s=bounds(group,grid,rulings);
     const vertical=s.b-s.t>1 && s.rect[3]>s.rect[2]*1.28;
     const cell=normalized(im,s.rect,vertical?'vertical':'horizontal');
-    const result=await readEntry({...s,cell},recognize,options.profile);
+    const result=await readEntry({...s,cell},recognize,options.profile,lookup);
     const {blank,weak,rgb}=cell;
     samples.push({...s,group,result,blank,weak,rgb});
   }

@@ -1,10 +1,11 @@
 import {applyTermCorrections} from './term-corrections.js';
 import {curriculumSubject} from './public-schema.js';
 import {publicRelease} from './public-export.js';
+import {schoolFile} from './student-file.js';
 import {profileFor} from './profile.js';
 import {profileFields,readProfile} from './profile-form.js';
 import {CATEGORIES,newVersion,uid,clone,parseRaw,makeCell,confirmTeachers,setDayScan,validateVersion,needsReview} from './model.js';
-import {read,list,putDraft,dropDraft,commit,switchVersion,removeVersion,exportVersion,fileData,photoURL} from './storage.js';
+import {read,libraryItems,putDraft,dropDraft,commit,switchVersion,removeVersion,exportVersion,fileData,photoURL} from './storage.js';
 import {$,control,actionButtons,esc,T,schoolTitle,dayLabel,subject,category,btn,options,label,modal,close,toast,bind,run,download} from './ui.js';
 import {icon} from './icons.js';
 
@@ -58,11 +59,12 @@ export async function showLibrary(onSchedule,onLibrary,create=false) {
     enter();
   }
   if(create){await createDraft();return}
-  const [versions,drafts,active]=await Promise.all([list('versions'),list('drafts'),read('meta','active')]);
-  $('main').innerHTML='<div class="intro"><div><div class="schoolname">'+icon('book')+T('Timetable management','Хуваарь удирдах')+'</div><h1>'+T('Timetable library','Хуваарийн сан')+'</h1><p>'+T('Versions and photos are saved in this browser on this device.','Хувилбар, зургууд энэ төхөөрөмжийн хөтөчид хадгалагдана.')+'</p></div><div class="tools">'+btn('schoolDefault',T('View school timetable','Сургуулийн хуваарь харах'),'calendar')+btn('import',T('Import backup','Нөөцөөс сэргээх'),'upload')+btn('customDraft',T('Other school format','Өөр сургуулийн загвар'))+btn('create',T('Create New Timetable','Шинэ хуваарь үүсгэх'),'plus',true)+'</div></div><input id="backupFile" type="file" accept=".json,application/json" hidden>'+
-    '<section class="panel"><h2>'+T('Saved timetables','Хадгалсан хуваарь')+'</h2>'+versions.sort((a,b)=>b.modified.localeCompare(a.modified)).map(v=>'<article class="version"><div><div class="versiontitle"><h3>'+esc(v.name)+'</h3>'+(v.id===active?'<span class="pill">'+T('Active','Идэвхтэй')+'</span>':'')+'</div><small>'+schoolName(v)+' · '+esc(v.year)+' · '+T('Term ','Улирал ')+esc(v.term)+' · '+v.teachers.length+' '+T('teachers','багш')+'</small></div><div class="tools">'+action('open',v.id,T('Open','Нээх'))+action('edit',v.id,T('Edit','Засах'))+action('export',v.id,T('Private backup','Хувийн нөөц'))+action('release',v.id,T('Export student timetable','Сурагчийн хуваарь татах'))+action('more',v.id,T('More','Бусад'))+'</div></article>').join('')+(versions.length?'':'<p>'+T('No saved timetables.','Хадгалсан хуваарь алга.')+'</p>')+'</section>'+
-    (drafts.length?'<section class="panel"><h2>'+T('Drafts','Ноорог')+'</h2>'+drafts.map(d=>'<article class="version"><div><h3>'+esc(d.version.name||T('Untitled draft','Нэргүй ноорог'))+'</h3><small>'+schoolName(d.version)+' · '+d.version.days.filter(d=>d.scanned).length+'/'+d.version.days.length+' '+T('weekdays scanned','өдрийг уншсан')+'</small></div><div class="tools">'+action('resume',d.key,T('Continue','Үргэлжлүүлэх'))+action('discard',d.key,T('Discard','Устгах'))+'</div></article>').join('')+'</section>':'');
+  const [versions,drafts,active]=await Promise.all([libraryItems('versions'),libraryItems('drafts'),read('meta','active')]);
+  $('main').innerHTML='<div class="intro"><div><div class="schoolname">'+icon('book')+T('Timetable management','Хуваарь удирдах')+'</div><h1>'+T('Timetable library','Хуваарийн сан')+'</h1><p>'+T('Versions and photos are saved in this browser on this device.','Хувилбар, зургууд энэ төхөөрөмжийн хөтөчид хадгалагдана.')+'</p></div><div class="tools">'+btn('schoolDefault',T('View school timetable','Сургуулийн хуваарь харах'),'calendar')+btn('localSchools',T('Schools','Сургуулиуд'),'cap')+btn('import',T('Import backup','Нөөцөөс сэргээх'),'upload')+btn('customDraft',T('Other school format','Өөр сургуулийн загвар'))+btn('create',T('Create New Timetable','Шинэ хуваарь үүсгэх'),'plus',true)+'</div></div><input id="backupFile" type="file" accept=".json,application/json" hidden>'+
+    '<section class="panel"><h2>'+T('Saved timetables','Хадгалсан хуваарь')+'</h2>'+versions.sort((a,b)=>b.modified.localeCompare(a.modified)).map(v=>'<article class="version"><div><div class="versiontitle"><h3>'+esc(v.name)+'</h3>'+(v.id===active?'<span class="pill">'+T('Active','Идэвхтэй')+'</span>':'')+'</div><small>'+schoolName(v)+' · '+esc(v.year)+' · '+T('Term ','Улирал ')+esc(v.term)+' · '+v.teacherCount+' '+T('teachers','багш')+'</small></div><div class="tools">'+action('open',v.id,T('Open','Нээх'))+action('edit',v.id,T('Edit','Засах'))+action('export',v.id,T('Private backup','Хувийн нөөц'))+action('release',v.id,T('Export student timetable','Сурагчийн хуваарь татах'))+action('share',v.id,T('Share school file','Сургуулийн файл хуваалцах'))+action('more',v.id,T('More','Бусад'))+'</div></article>').join('')+(versions.length?'':'<p>'+T('No saved timetables.','Хадгалсан хуваарь алга.')+'</p>')+'</section>'+
+    (drafts.length?'<section class="panel"><h2>'+T('Drafts','Ноорог')+'</h2>'+drafts.map(d=>'<article class="version"><div><h3>'+esc(d.version.name||T('Untitled draft','Нэргүй ноорог'))+'</h3><small>'+schoolName(d.version)+' · '+d.version.scanned+'/'+d.version.days+' '+T('weekdays scanned','өдрийг уншсан')+'</small></div><div class="tools">'+action('resume',d.key,T('Continue','Үргэлжлүүлэх'))+action('discard',d.key,T('Discard','Устгах'))+'</div></article>').join('')+'</section>':'');
   bind('create',createDraft);
+  bind('localSchools',()=>location.assign('?schools'));
   bind('customDraft',()=>location.assign('?new&custom'));
   bind('schoolDefault',()=>location.assign('?default'));
   bind('import',()=>$('backupFile').click());$('backupFile').onchange=run(async e=>{
@@ -78,10 +80,28 @@ export async function showLibrary(onSchedule,onLibrary,create=false) {
     const id=b.dataset.id,act=b.dataset.action;
     if(act==='discard'){if(confirm(T('Delete this draft?','Нооргийг устгах уу?'))){await dropDraft(id);await libraryPage()}return}
     if(act==='resume'){draft=await read('drafts',id);if(!draft)throw Error('Draft unavailable.');enter();return}
+    if(act==='open'){await switchVersion(id);await schedulePage();return}
+    const existing=act==='edit' && drafts.find(d=>d.version.id===id);
+    if(existing){
+      draft=await read('drafts',existing.key);
+      if(!draft)throw Error('Draft unavailable.');
+      enter();return;
+    }
     const v=await read('versions',id);if(!v)throw Error('Version no longer exists.');
-    if(act==='open'){await switchVersion(id);await schedulePage()}
-    if(act==='edit'){const existing=drafts.find(d=>d.version.id===id);draft=existing||{key:uid(),base:v.revision,sequence:0,version:clone(v)};if(!existing)await persist();enter()}
+    if(act==='edit'){draft={key:uid(),base:v.revision,sequence:0,version:v};await persist();enter();return}
     if(act==='export'){download(await exportVersion(v),'timetable-'+v.id+'.json','application/json');toast(T('Backup exported.','Нөөц татагдлаа.'))}
+    if(act==='share'){
+      const text=await schoolFile(v);
+      modal(T('Share school file','Сургуулийн файл хуваалцах'),
+        '<p><b>'+schoolName(v)+'</b> · '+esc(v.year)+' · '+T('Term ','Улирал ')+esc(v.term)+'</p><p>'+
+        T('Anyone with this file can open it under Schools. It includes school and class labels, times and student lessons. Check that these can be shared. Teacher records, room numbers and photos are excluded.',
+          'Энэ файлыг авсан хүн бүр Сургуулиуд хэсэгт нээж болно. Сургууль, ангийн нэр, цаг, хичээл багтана. Хуваалцах эрхтэй эсэхээ шалгана уу. Багшийн бүртгэл, өрөө, зураг орохгүй.')+
+        '</p><div class="actions">'+btn('downloadSchool',T('Download school file','Сургуулийн файл татах'),'download',true)+'</div>');
+      bind('downloadSchool',()=>{
+        download(text,'Classframe-'+v.year.trim()+'-'+v.term.trim()+'.json','application/json');
+        close();
+      });
+    }
     if(act==='release'){
       const release=await publicRelease(v);
       download(JSON.stringify(release),'timetable.json','application/json');

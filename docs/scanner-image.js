@@ -213,6 +213,9 @@ export function normalized(image,[x,y,w,h],orientation='horizontal') {
   const minInk=Math.max(3,Math.min(16,Math.round(count*.0005)));
   if(ink<minInk)return {blank:true,weak:dark||ink>0,rgb};
   const tw=maxX-minX+1,th=maxY-minY+1;
+  // A lone row or column of ink can be a clipped grid line. It cannot
+  // resolve a character. Keep it in review instead of trusting it as empty.
+  if(tw===1 || th===1)return {blank:true,weak:true,rgb};
   const turn=orientation==='vertical'||orientation==='auto'&&th>tw*1.2;
   const paper=threshold*.56,black=Math.max(threshold+4,quantile(contrast,ink,.75)*.8);
   const gain=255/(black-paper);
@@ -229,5 +232,5 @@ export function normalized(image,[x,y,w,h],orientation='horizontal') {
   }
   const im=scaleCrop({width,pixels:gray},[minX,minY,tw,th],turn,multiline&&!turn?90:49);
   return {blank:false,weak:dark||ink<minInk*3||Math.min(tw,th)<4||black<24,
-    small:(turn?tw:th)<18,multiline,im,rgb,turn};
+    inkHeight:turn?tw:th,small:(turn?tw:th)<18,multiline,im,rgb,turn};
 }

@@ -11,6 +11,7 @@ import {createApp} from '../server/http.mjs';
 import {openDatabase,setPassword,createSchool,grant,privatePath,setActive,login,schoolRequest} from '../server/store.mjs';
 import {NBIS} from '../docs/profile.js';
 import {publicRelease} from '../docs/public-export.js';
+import studentFile from '../docs/examples/Example-Academy.json' with {type:'json'};
 import example from '../docs/examples/Classframe-demo.json' with {type:'json'};
 
 const password='Fictional local test passphrase';
@@ -181,6 +182,15 @@ test('private school HTTP API',async t=>{
     await request(pam,beta+'/schedule','PUT',{revision:0,schedule:feed},403);
     await request(vic,alpha+'/schedule','PUT',{revision:0,schedule:feed},403);
     assert.equal((await request(ben,beta)).data.revision,0);
+  });
+
+  await t.test('a portable file opens as a public asset and cannot grant membership or publish a profile',async()=>{
+    assert.deepEqual(await (await fetch(origin+'/examples/Example-Academy.json')).json(),studentFile);
+    await request('',alpha+'/schedule','PUT',{revision:0,schedule:studentFile},401);
+    await request(ann,beta+'/schedule','PUT',{revision:0,schedule:studentFile},404);
+    await request(vic,alpha+'/schedule','PUT',{revision:0,schedule:studentFile},403);
+    await request(pam,alpha+'/schedule','PUT',{revision:0,schedule:studentFile},400);
+    assert.equal((await request(ann,alpha)).data.revision,0);
   });
 
   await t.test('publications reject private fields, mismatched profiles and stale edits',async()=>{

@@ -1,3 +1,4 @@
+import {schoolFile,readStudentFile,studentCopy,maxStudentBytes} from '../docs/student-file.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NBIS,dayIndex,profileFor,validateProfile} from '../docs/profile.js';
@@ -217,4 +218,61 @@ test('student exports normalize approved subjects but never silently discard a s
   assert.equal(feed.days[0].periods[0].lessons[0].subject,'Computer science');
   assert.deepEqual(feed.days[1].periods[0].review,v.profile.classes);
   assert.doesNotMatch(JSON.stringify(feed),/staff meeting/);
+});
+
+test('OCR aliases stay local and do not break ties across similar class labels',()=>{
+  const profile={...academy,classes:['7C','Бүлэг А','Year 4','10-A'],lunch:{}};
+  assert.deepEqual(parseRaw('7С + БүлэгA',profile).classes,['7C','Бүлэг А']);
+  assert.deepEqual(parseRaw('10 – А / year4',profile).classes,['10-A','Year 4']);
+  assert.deepEqual(parseRaw('7С',academy).classes,[]);
+  const collision={...profile,classes:['7C','7С','Year4','Year 4','9A','9А']};
+  assert.deepEqual(parseRaw('7 С',collision).classes,[]);
+  assert.deepEqual(parseRaw('7С',collision).classes,['7С']);
+  assert.deepEqual(parseRaw('Y ear4',collision).classes,[]);
+  assert.deepEqual(parseRaw('9 А',collision).classes,[]);
+  assert.deepEqual(parseRaw('7С,7C',profile).classes,[]);
+});
+
+test('school files include only the student view and the effective school format',async()=>{
+  const v=personal();
+  v.teachers[0].room='secret staff room';
+  v.days[0].cells[0].room='secret room';
+  v.days[0].cells[0].original='private scan';
+  delete v.lunch.Blue;
+  const text=await schoolFile(v);
+  assert.doesNotMatch(text,/private|secret|data:image|teacher|scan|room|account|versionId/i);
+  const portable=await readStudentFile(new Blob([text]));
+  assert.equal(portable.profile.name,academy.name);
+  assert.deepEqual(portable.profile.lunch,{Gold:'4'});
+  assert.equal(publicDay(portable.schedule,0,'Blue',portable.profile)[3].type,'end');
+  assert.deepEqual(portable.schedule,await publicRelease(v));
+  assert.throws(()=>validatePublic(portable.data,academy));
+  assert.throws(()=>validatePublic(portable.data));
+  const again=await readStudentFile(new Blob([text]));
+  assert.equal(again.id,portable.id);
+  const changed=JSON.parse(text);
+  changed.schedule.days[0].periods[0].lessons[0].subject='History';
+  const other=await readStudentFile(new Blob([JSON.stringify(changed)]));
+  assert.notEqual(other.id,portable.id,'a repeated name and edition cannot replace another school file');
+  assert.equal(portable.schedule.days[0].periods[0].lessons[0].subject,'Mathematics');
+  const prior=await publicRelease(example.version);
+  assert.deepEqual(JSON.parse(await schoolFile(example.version)),prior);
+  assert.equal(studentCopy(prior).profile,NBIS);
+});
+
+test('school files reject backups, invalid metadata and incompatible or extra fields',async()=>{
+  const data=JSON.parse(await schoolFile(personal()));
+  for(const invalid of [null,{},[],example,data.schedule,{...data,format:'classframe-backup'},
+    {...data,account:'user'},{...data,profile:{...academy,id:'other'}},
+    {...data,profile:{...academy,classes:['Other'],lunch:{}}},
+    {...data,profile:{...academy,name:'<img>'}},
+    {...data,schedule:{...data.schedule,teacherSource:'photo'}},
+    {...data,schedule:await publicRelease(example.version)}]){
+    assert.throws(()=>studentCopy(invalid));
+  }
+  data.schedule.days[0].periods[0].lessons[0].teacher='Hidden';
+  await assert.rejects(readStudentFile(new Blob([JSON.stringify(data)])));
+  await assert.rejects(readStudentFile(new Blob(['bad json'])));
+  await assert.rejects(readStudentFile(new Blob([])));
+  await assert.rejects(readStudentFile({size:maxStudentBytes+1,text(){assert.fail('must reject before reading')}}),/1 MiB/);
 });
